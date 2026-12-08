@@ -1,0 +1,117 @@
+import { File as ExpoFile, Paths } from "expo-file-system";
+import * as DocumentPicker from "expo-document-picker";
+import * as Sharing from "expo-sharing";
+import { Platform } from "react-native";
+import {
+  getReminders,
+  mergeReminders,
+} from "./reminders";
+import {
+  createBackupData,
+  parseBackupJson,
+  restoreNewReminders,
+  type RestoreSummary,
+} from "./backup-domain";
+import {
+  cancelReminderNotification,
+  requestNotificationPermission,
+  scheduleReminderNotification,
+} from "./notifications";
+
+type ExportBackupResult = {
+  filename: string;
+  savedDirectly: boolean;
+};
+
+export type RestoreBackupResult = RestoreSummary & {
+  cancelled: boolean;
+};
+
+function downloadBackupInBrowser(filename: string, content: string): void {
+  if (typeof document === "undefined") {
+    throw new Error("File downloads are not available in this environment.");
+  }
+
+  const url = URL.createObjectURL(
+    new Blob([content], { type: "application/json" })
+  );
+  const link = document.createElement("a");
+
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+export async function exportBackup(): Promise<ExportBackupResult> {
+  const reminders = await getReminders();
+  const backup = createBackupData(reminders, new Date().toISOString());
+  const filename =
+    `ExpiryBox_Backup_${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+  const content = JSON.stringify(backup, null, 2);
+
+  if (Platform.OS === "web") {
+    downloadBackupInBrowser(filename, content);
+    return { filename, savedDirectly: true };
+  }
+
+  if (!(await Sharing.isAvailableAsync())) {
+    throw new Error("File sharing is not available on this device.");
+  }
+
+  const file = new ExpoFile(Paths.cache, filename);
+  file.create();
+  await file.write(content);
+  await Sharing.shareAsync(file.uri, {
+    mimeType: "application/json",
+    dialogTitle: "Export ExpiryBox Backup",
+  });
+
+  return { filename, savedDirectly: false };
+}
+
+export async function restoreBackup(): Promise<RestoreBackupResult> {
+  const result = await DocumentPicker.getDocumentAsync({
+    type: ["application/json", "text/plain"],
+    copyToCacheDirectory: true,
+    multiple: false,
+  });
+
+  if (result.canceled) {
+    return {
+      imported: 0,
+      skipped: 0,
+      cancelled: true,
+      notificationsScheduled: 0,
+      notificationsUnavailable: 0,
+      notificationsSkippedPast: 0,
+      notificationCleanupFailed: 0,
+    };
+  }
+
+  const asset = result.assets[0];
+
+  if (!asset) {
+    throw new Error("The selected backup file could not be read.");
+  }
+
+  const content = asset.file
+    ? await asset.file.text()
+    : await new ExpoFile(asset.uri).text();
+  const backup = parseBackupJson(content);
+  const existingReminders = await getReminders();
+  const summary = await restoreNewReminders(
+    backup.reminders,
+    existingReminders,
+    {
+      requestPermission: requestNotificationPermission,
+      schedule: scheduleReminderNotification,
+      cancel: cancelReminderNotification,
+      merge: mergeReminders,
+    }
+  );
+
+  return { ...summary, cancelled: false };
+}

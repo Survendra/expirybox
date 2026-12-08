@@ -1,0 +1,282 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  createBackupData,
+  parseStoredReminders,
+  parseBackupJson,
+  selectNewReminders,
+  restoreNewReminders,
+} from "../src/storage/backup-domain.ts";
+
+const validReminder = {
+  id: "reminder-1",
+  name: "Car insurance",
+  category: "Insurance",
+  expiryDate: "15/01/2027",
+  reminderDate: "14/01/2027 09:30",
+  notificationId: "device-specific-id",
+};
+
+const futureReminder = {
+  ...validReminder,
+  expiryDate: "31/01/2030",
+  reminderDate: "14/01/2030 09:30",
+};
+
+function createBackup(reminders = [validReminder]) {
+  return {
+    app: "ExpiryBox",
+    version: 1,
+    exportedAt: "2026-12-07T10:00:00.000Z",
+    reminders,
+  };
+}
+
+test("parses a valid backup and validates calendar dates", () => {
+  const parsed = parseBackupJson(
+    JSON.stringify(createBackup([
+      { ...validReminder, expiryDate: "29/02/2028" },
+    ]))
+  );
+
+  assert.equal(parsed.reminders.length, 1);
+});
+
+test("export data excludes device-specific notification IDs", () => {
+  const backup = createBackupData(
+    [validReminder],
+    "2026-12-07T10:00:00.000Z"
+  );
+
+  assert.equal(backup.reminders[0].notificationId, undefined);
+  assert.equal(
+    parseBackupJson(JSON.stringify(backup)).reminders[0].id,
+    validReminder.id
+  );
+});
+
+test("rejects malformed dates and empty fields", () => {
+  const invalidReminders = [
+    { ...validReminder, expiryDate: "31/02/2027" },
+    { ...validReminder, reminderDate: "15/01/2027 24:00" },
+    { ...validReminder, reminderDate: "31/02/2027 09:30" },
+    { ...validReminder, name: "   " },
+  ];
+
+  for (const reminder of invalidReminders) {
+    assert.throws(
+      () => parseBackupJson(JSON.stringify(createBackup([reminder]))),
+      /valid ExpiryBox backup/
+    );
+  }
+});
+
+test("preserves valid legacy reminders scheduled after their expiry date", () => {
+  const parsed = parseBackupJson(
+    JSON.stringify(
+      createBackup([
+        {
+          ...validReminder,
+          expiryDate: "13/01/2027",
+          reminderDate: "14/01/2027 09:30",
+        },
+      ])
+    )
+  );
+
+  assert.equal(parsed.reminders[0].reminderDate, "14/01/2027 09:30");
+});
+
+test("migrates a legacy object wrapper containing a reminders array", () => {
+  const result = parseStoredReminders({
+    app: "ExpiryBox",
+    version: 1,
+    reminders: [validReminder],
+  });
+
+  assert.equal(result.migrated, true);
+  assert.deepEqual(result.reminders, [validReminder]);
+});
+
+test("migrates valid date-only reminder dates to 9:00 AM", () => {
+  const result = parseStoredReminders([
+    { ...validReminder, reminderDate: "20/12/2027" },
+  ]);
+
+  assert.equal(result.migrated, true);
+  assert.equal(result.reminders[0].reminderDate, "20/12/2027 09:00");
+});
+
+test("rejects invalid date-only reminder dates instead of migrating them", () => {
+  assert.throws(
+    () =>
+      parseStoredReminders([
+        { ...validReminder, reminderDate: "31/02/2027" },
+      ]),
+    /position 1 has an invalid format/
+  );
+});
+
+test("rejects duplicate IDs, unsupported versions, and invalid JSON", () => {
+  assert.throws(
+    () =>
+      parseBackupJson(
+        JSON.stringify(createBackup([validReminder, validReminder]))
+      ),
+    /duplicate reminder IDs/
+  );
+  assert.throws(
+    () =>
+      parseBackupJson(
+        JSON.stringify({ ...createBackup(), version: 2 })
+      ),
+    /valid ExpiryBox backup/
+  );
+  assert.throws(() => parseBackupJson("{"), /invalid JSON/);
+});
+
+test("restore selection skips existing IDs and drops old notification IDs", () => {
+  const existingReminder = { ...validReminder, notificationId: "current-id" };
+  const backupReminders = [
+    existingReminder,
+    { ...validReminder, id: "reminder-2" },
+  ];
+
+  const selection = selectNewReminders(backupReminders, [
+    existingReminder,
+  ]);
+
+  assert.equal(selection.skipped, 1);
+  assert.equal(selection.reminders.length, 1);
+  assert.equal(selection.reminders[0].id, "reminder-2");
+  assert.equal(selection.reminders[0].notificationId, undefined);
+  assert.equal(backupReminders[1].notificationId, "device-specific-id");
+});
+
+test("restore reschedules notifications and keeps existing IDs unchanged", async () => {
+  const backupReminders = [
+    { ...futureReminder, id: "existing" },
+    { ...futureReminder, id: "new" },
+  ];
+  const existingReminders = [
+    { ...futureReminder, id: "existing", notificationId: "current-id" },
+  ];
+  const merged = [];
+  const scheduled = [];
+  const summary = await restoreNewReminders(
+    backupReminders,
+    existingReminders,
+    {
+      now: () => new Date(2030, 0, 1, 8).getTime(),
+      requestPermission: async () => true,
+      schedule: async (name, date) => {
+        scheduled.push({ name, date });
+        return "replacement-id";
+      },
+      cancel: async () => {},
+      merge: async (reminders) => {
+        merged.push(...reminders);
+        return { imported: reminders, skipped: 0 };
+      },
+    }
+  );
+
+  assert.equal(summary.imported, 1);
+  assert.equal(summary.skipped, 1);
+  assert.equal(summary.notificationsScheduled, 1);
+  assert.equal(scheduled.length, 1);
+  assert.equal(merged[0].id, "new");
+  assert.equal(merged[0].notificationId, "replacement-id");
+  assert.equal(existingReminders[0].notificationId, "current-id");
+});
+
+test("restore imports data when notification permission is denied", async () => {
+  let scheduleCalls = 0;
+  let mergedNotificationId;
+  const summary = await restoreNewReminders(
+    [{ ...futureReminder, id: "new" }],
+    [],
+    {
+      now: () => new Date(2030, 0, 1, 8).getTime(),
+      requestPermission: async () => false,
+      schedule: async () => {
+        scheduleCalls += 1;
+        return "unexpected-id";
+      },
+      cancel: async () => {},
+      merge: async (reminders) => {
+        mergedNotificationId = reminders[0].notificationId;
+        return { imported: reminders, skipped: 0 };
+      },
+    }
+  );
+
+  assert.equal(scheduleCalls, 0);
+  assert.equal(mergedNotificationId, undefined);
+  assert.equal(summary.imported, 1);
+  assert.equal(summary.notificationsUnavailable, 1);
+});
+
+test("restore rolls back scheduled notifications when scheduling fails", async () => {
+  const cancelled = [];
+  let mergeCalled = false;
+  let scheduleCalls = 0;
+
+  await assert.rejects(
+    restoreNewReminders(
+      [
+        { ...futureReminder, id: "first" },
+        { ...futureReminder, id: "second" },
+      ],
+      [],
+      {
+        now: () => new Date(2030, 0, 1, 8).getTime(),
+        requestPermission: async () => true,
+        schedule: async () => {
+          scheduleCalls += 1;
+          if (scheduleCalls === 1) {
+            return "first-notification";
+          }
+          throw new Error("schedule failed");
+        },
+        cancel: async (notificationId) => {
+          cancelled.push(notificationId);
+        },
+        merge: async (reminders) => {
+          mergeCalled = true;
+          return { imported: reminders, skipped: 0 };
+        },
+      }
+    ),
+    /schedule failed/
+  );
+
+  assert.deepEqual(cancelled, ["first-notification"]);
+  assert.equal(mergeCalled, false);
+});
+
+test("restore rolls back notifications when the storage merge fails", async () => {
+  const cancelled = [];
+
+  await assert.rejects(
+    restoreNewReminders(
+      [{ ...futureReminder, id: "new" }],
+      [],
+      {
+        now: () => new Date(2030, 0, 1, 8).getTime(),
+        requestPermission: async () => true,
+        schedule: async () => "scheduled-notification",
+        cancel: async (notificationId) => {
+          cancelled.push(notificationId);
+        },
+        merge: async () => {
+          throw new Error("storage unavailable");
+        },
+      }
+    ),
+    /storage unavailable/
+  );
+
+  assert.deepEqual(cancelled, ["scheduled-notification"]);
+});

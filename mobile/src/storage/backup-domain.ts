@@ -1,0 +1,392 @@
+import type { Reminder } from "./reminders";
+
+const EXPIRY_DATE_PATTERN = /^(\d{2})\/(\d{2})\/(\d{4})$/;
+const REMINDER_DATE_PATTERN =
+  /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})$/;
+const APP_NAME = "ExpiryBox";
+const BACKUP_VERSION = 1;
+
+export type BackupData = {
+  app: string;
+  version: number;
+  exportedAt: string;
+  reminders: Reminder[];
+};
+
+export type RestoreSummary = {
+  imported: number;
+  skipped: number;
+  notificationsScheduled: number;
+  notificationsUnavailable: number;
+  notificationsSkippedPast: number;
+  notificationCleanupFailed: number;
+};
+
+type MergeResult = {
+  imported: Reminder[];
+  skipped: number;
+};
+
+type RestoreDependencies = {
+  requestPermission: () => Promise<boolean>;
+  schedule: (name: string, date: Date, reminderId?: string) => Promise<string | null>;
+  cancel: (notificationId: string) => Promise<void>;
+  merge: (reminders: Reminder[]) => Promise<MergeResult>;
+  now?: () => number;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseCalendarDay(value: string): number | undefined {
+  const match = EXPIRY_DATE_PATTERN.exec(value);
+
+  if (!match) {
+    return undefined;
+  }
+
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  const timestamp = Date.UTC(year, month - 1, day);
+  const date = new Date(timestamp);
+
+  if (
+    year < 1000 ||
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return undefined;
+  }
+
+  return timestamp;
+}
+
+export function parseReminderDateTime(value: string): Date | undefined {
+  const match = REMINDER_DATE_PATTERN.exec(value);
+
+  if (!match) {
+    return undefined;
+  }
+
+  const [, dayText, monthText, yearText, hourText, minuteText] = match;
+  const day = Number(dayText);
+  const month = Number(monthText);
+  const year = Number(yearText);
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  const calendarDay = parseCalendarDay(
+    `${dayText}/${monthText}/${yearText}`
+  );
+
+  if (
+    calendarDay === undefined ||
+    hour > 23 ||
+    minute > 59
+  ) {
+    return undefined;
+  }
+
+  return new Date(year, month - 1, day, hour, minute, 0, 0);
+}
+
+export function isValidReminder(value: unknown): value is Reminder {
+  if (!isRecord(value)) {
+    return false;
+  }
+
+  if (
+    typeof value.id !== "string" ||
+    !value.id.trim() ||
+    typeof value.name !== "string" ||
+    !value.name.trim() ||
+    typeof value.category !== "string" ||
+    !value.category.trim() ||
+    typeof value.expiryDate !== "string"
+  ) {
+    return false;
+  }
+
+  if (parseCalendarDay(value.expiryDate) === undefined) {
+    return false;
+  }
+
+  if (value.reminderDate !== undefined) {
+    if (
+      typeof value.reminderDate !== "string" ||
+      !parseReminderDateTime(value.reminderDate)
+    ) {
+      return false;
+    }
+  }
+
+  return (
+    value.notificationId === undefined ||
+    (typeof value.notificationId === "string" &&
+      value.notificationId.trim().length > 0)
+  );
+}
+
+export function parseStoredReminders(
+  value: unknown
+): { reminders: Reminder[]; migrated: boolean } {
+  let storedReminders: unknown[];
+  let migrated = false;
+
+  if (Array.isArray(value)) {
+    storedReminders = value;
+  } else if (isRecord(value) && Array.isArray(value.reminders)) {
+    storedReminders = value.reminders;
+    migrated = true;
+  } else {
+    throw new Error(
+      "Stored reminders data must be an array or contain a reminders array."
+    );
+  }
+
+  // Migrate older date-only reminder dates to 9:00 AM.
+  const normalizedReminders = storedReminders.map((item) => {
+    if (!isRecord(item)) {
+      return item;
+    }
+
+    if (
+      typeof item.reminderDate === "string" &&
+      EXPIRY_DATE_PATTERN.test(item.reminderDate)
+    ) {
+      if (parseCalendarDay(item.reminderDate) === undefined) {
+        return item;
+      }
+
+      migrated = true;
+
+      return {
+        ...item,
+        reminderDate: `${item.reminderDate} 09:00`,
+      };
+    }
+
+    return item;
+  });
+
+  const invalidIndex = normalizedReminders.findIndex(
+    (reminder) => !isValidReminder(reminder)
+  );
+
+  if (invalidIndex !== -1) {
+    throw new Error(
+      `Stored reminder at position ${invalidIndex + 1} has an invalid format.`
+    );
+  }
+
+  const reminders = normalizedReminders.filter(isValidReminder);
+  const ids = reminders.map((reminder) => reminder.id);
+
+  if (new Set(ids).size !== ids.length) {
+    throw new Error("Stored reminders data contains duplicate IDs.");
+  }
+
+  return { reminders, migrated };
+}
+
+export function createBackupData(
+  reminders: Reminder[],
+  exportedAt: string
+): BackupData {
+  return {
+    app: APP_NAME,
+    version: BACKUP_VERSION,
+    exportedAt,
+    reminders: reminders.map((reminder) => ({
+      id: reminder.id,
+      name: reminder.name,
+      category: reminder.category,
+      expiryDate: reminder.expiryDate,
+      ...(reminder.reminderDate
+        ? { reminderDate: reminder.reminderDate }
+        : {}),
+    })),
+  };
+}
+
+export function parseBackupJson(json: string): BackupData {
+  let data: unknown;
+
+  try {
+    data = JSON.parse(json);
+  } catch {
+    throw new Error("The selected file contains invalid JSON.");
+  }
+
+  if (!isRecord(data)) {
+    throw new Error("Invalid backup file.");
+  }
+
+  if (
+    data.app !== APP_NAME ||
+    data.version !== BACKUP_VERSION ||
+    typeof data.exportedAt !== "string" ||
+    !Number.isFinite(Date.parse(data.exportedAt)) ||
+    new Date(data.exportedAt).toISOString() !== data.exportedAt ||
+    !Array.isArray(data.reminders) ||
+    !data.reminders.every(isValidReminder)
+  ) {
+    throw new Error("This is not a valid ExpiryBox backup.");
+  }
+
+  const reminders = data.reminders;
+  const ids = reminders.map((reminder) => reminder.id);
+
+  if (new Set(ids).size !== ids.length) {
+    throw new Error("Backup contains duplicate reminder IDs.");
+  }
+
+  return createBackupData(reminders, data.exportedAt);
+}
+
+export function selectNewReminders(
+  backupReminders: Reminder[],
+  existingReminders: Reminder[]
+): { reminders: Reminder[]; skipped: number } {
+  const existingIds = new Set(
+    existingReminders.map((reminder) => reminder.id)
+  );
+  const reminders = backupReminders
+    .filter((reminder) => !existingIds.has(reminder.id))
+    .map((reminder) => ({
+      ...reminder,
+      notificationId: undefined,
+    }));
+
+  return {
+    reminders,
+    skipped: backupReminders.length - reminders.length,
+  };
+}
+
+async function cancelScheduledNotifications(
+  notificationIds: Iterable<string>,
+  cancel: RestoreDependencies["cancel"]
+): Promise<number> {
+  let failures = 0;
+
+  for (const notificationId of notificationIds) {
+    try {
+      await cancel(notificationId);
+    } catch (error) {
+      failures += 1;
+      console.error(
+        "Failed to clean up a scheduled restore notification:",
+        error
+      );
+    }
+  }
+
+  return failures;
+}
+
+export async function restoreNewReminders(
+  backupReminders: Reminder[],
+  existingReminders: Reminder[],
+  dependencies: RestoreDependencies
+): Promise<RestoreSummary> {
+  const selection = selectNewReminders(
+    backupReminders,
+    existingReminders
+  );
+  const scheduledNotifications = new Map<string, string>();
+  let notificationsUnavailable = 0;
+  let notificationsSkippedPast = 0;
+
+  try {
+    const notificationTargets: {
+      reminder: Reminder;
+      date: Date;
+    }[] = [];
+
+    for (const reminder of selection.reminders) {
+      if (!reminder.reminderDate) {
+        continue;
+      }
+
+      const date = parseReminderDateTime(reminder.reminderDate);
+
+      if (!date) {
+        throw new Error(
+          `Reminder "${reminder.name}" has an invalid notification date.`
+        );
+      }
+
+      if (date.getTime() <= (dependencies.now?.() ?? Date.now())) {
+        notificationsSkippedPast += 1;
+        continue;
+      }
+
+      notificationTargets.push({ reminder, date });
+    }
+
+    if (
+      notificationTargets.length > 0 &&
+      !(await dependencies.requestPermission())
+    ) {
+      notificationsUnavailable = notificationTargets.length;
+    } else {
+      for (const target of notificationTargets) {
+        const notificationId = await dependencies.schedule(
+          target.reminder.name,
+          target.date,
+          target.reminder.id
+        );
+
+        if (notificationId) {
+          target.reminder.notificationId = notificationId;
+          scheduledNotifications.set(
+            target.reminder.id,
+            notificationId
+          );
+        } else {
+          notificationsUnavailable += 1;
+        }
+      }
+    }
+
+    const mergeResult = await dependencies.merge(selection.reminders);
+    const importedIds = new Set(
+      mergeResult.imported.map((reminder) => reminder.id)
+    );
+    const unusedNotificationIds = [...scheduledNotifications]
+      .filter(([reminderId]) => !importedIds.has(reminderId))
+      .map(([, notificationId]) => notificationId);
+    const notificationCleanupFailed =
+      await cancelScheduledNotifications(
+        unusedNotificationIds,
+        dependencies.cancel
+      );
+
+    return {
+      imported: mergeResult.imported.length,
+      skipped: backupReminders.length - mergeResult.imported.length,
+      notificationsScheduled: mergeResult.imported.filter(
+        (reminder) => reminder.notificationId
+      ).length,
+      notificationsUnavailable,
+      notificationsSkippedPast,
+      notificationCleanupFailed,
+    };
+  } catch (error) {
+    const cleanupFailures = await cancelScheduledNotifications(
+      scheduledNotifications.values(),
+      dependencies.cancel
+    );
+
+    if (cleanupFailures > 0) {
+      console.error(
+        `Restore rollback could not cancel ${cleanupFailures} notification(s).`
+      );
+    }
+
+    throw error;
+  }
+}

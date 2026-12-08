@@ -1,0 +1,496 @@
+import {
+  Alert,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
+import { useState, useCallback } from "react";
+import {
+  getReminderById,
+  deleteReminder,
+  type Reminder,
+} from "@/storage/reminders";
+
+import { cancelReminderNotification } from "@/storage/notifications";
+
+function getExpiryMessage(expiryDate: string): string {
+  const [datePart] = expiryDate.split(" ");
+
+  const [day, month, year] = datePart
+    .split("/")
+    .map(Number);
+
+  const expiry = Date.UTC(year, month - 1, day);
+
+  const now = new Date();
+
+  const today = Date.UTC(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate()
+  );
+
+  const differenceInDays = Math.round(
+    (expiry - today) / (1000 * 60 * 60 * 24)
+  );
+
+  if (differenceInDays === 0) {
+    return "Expires today";
+  }
+
+  if (differenceInDays < 0) {
+    const daysAgo = Math.abs(differenceInDays);
+
+    return daysAgo === 1
+      ? "Expired 1 day ago"
+      : `Expired ${daysAgo} days ago`;
+  }
+
+  return differenceInDays === 1
+    ? "Expires in 1 day"
+    : `Expires in ${differenceInDays} days`;
+}
+
+function getExpiryStatus(expiryDate: string) {
+  const [datePart] = expiryDate.split(" ");
+
+  const [day, month, year] = datePart
+    .split("/")
+    .map(Number);
+
+  const expiry = Date.UTC(year, month - 1, day);
+
+  const now = new Date();
+
+  const today = Date.UTC(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate()
+  );
+
+  const differenceInDays = Math.round(
+    (expiry - today) / (1000 * 60 * 60 * 24)
+  );
+
+  if (differenceInDays < 0) {
+    return {
+      label: "Expired",
+      backgroundColor: "#FFECEC",
+      color: "#D32F2F",
+    };
+  }
+
+  if (differenceInDays <= 30) {
+    return {
+      label: "Expiring Soon",
+      backgroundColor: "#FFF4E0",
+      color: "#D88900",
+    };
+  }
+
+  return {
+    label: "Active",
+    backgroundColor: "#E8F7EF",
+    color: "#16834A",
+  };
+}
+
+function getCategoryIcon(category: string) {
+  const icons: Record<string, string> = {
+    Insurance: "🛡️",
+    Documents: "📄",
+    Cards: "💳",
+    Vehicle: "🚗",
+    Warranty: "💻",
+    Subscription: "📺",
+    Rent: "🏠",
+    Certificate: "🎓",
+    Membership: "⭐",
+    Domain: "🌐",
+    Other: "📦",
+  };
+
+  return icons[category] ?? "📦";
+}
+
+export default function ReminderDetailsScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+
+  const [reminder, setReminder] = useState<Reminder | undefined>();
+  const [loading, setLoading] = useState(true);
+  const [deleting, setDeleting] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+        const loadReminder = async () => {
+        if (!id) return;
+
+        try {
+            setLoading(true);
+
+            const data = await getReminderById(id);
+            setReminder(data);
+        } catch (error) {
+            console.error("Failed to load reminder:", error);
+        } finally {
+            setLoading(false);
+        }
+        };
+
+        void loadReminder();
+    }, [id])
+);
+
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <Text>Loading...</Text>
+      </View>
+    );
+  }
+
+  if (!reminder) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.errorTitle}>Reminder not found</Text>
+
+        <Pressable
+          style={styles.backButton}
+          onPress={() => router.replace("/")}
+        >
+          <Text style={styles.backButtonText}>Go Back</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  const expiryStatus = getExpiryStatus(reminder.expiryDate);
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.header}>
+        <Pressable onPress={() => router.replace("/")}>
+          <Text style={styles.back}>‹</Text>
+        </Pressable>
+
+        <Text style={styles.title}>Reminder Details</Text>
+
+        <View style={{ width: 30 }} />
+      </View>
+
+      <View style={styles.content}>
+        <View style={styles.iconContainer}>
+          <Text style={styles.icon}>
+            {getCategoryIcon(reminder.category)}
+          </Text>
+        </View>
+
+        <Text style={styles.name}>{reminder.name}</Text>
+
+        <Text style={styles.category}>
+          {reminder.category}
+        </Text>
+
+        <View style={styles.infoCard}>
+          <Text style={styles.label}>Expiry Date</Text>
+
+          <Text style={styles.value}>
+            {reminder.expiryDate}
+          </Text>
+
+          <View
+            style={[
+              styles.statusBadge,
+              {
+                backgroundColor: expiryStatus.backgroundColor,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.statusBadgeText,
+                {
+                  color: expiryStatus.color,
+                },
+              ]}
+            >
+              {expiryStatus.label}
+            </Text>
+          </View>
+
+          <Text
+            style={[
+              styles.expiryMessage,
+              {
+                color: expiryStatus.color,
+              },
+            ]}
+          >
+            {getExpiryMessage(reminder.expiryDate)}
+          </Text>
+
+          {reminder.reminderDate && (
+            <>
+              <View style={styles.divider} />
+
+              <Text style={styles.label}>Reminder</Text>
+
+              <Text style={styles.value}>
+                🔔 {reminder.reminderDate}
+              </Text>
+            </>
+          )}
+        </View>
+
+        <Pressable
+            style={styles.editButton}
+            onPress={() => 
+                // Edit screen will be connected next.
+                router.push({
+                    pathname: "/edit-reminder",
+                    params: { id: reminder.id },
+                })
+            }
+            >
+            <Text style={styles.editButtonText}>
+                Edit Reminder
+            </Text>
+        </Pressable>
+
+        <Pressable
+          style={[
+            styles.deleteButton,
+            deleting && { opacity: 0.6 },
+          ]}
+          disabled={deleting}
+          onPress={() =>
+            Alert.alert(
+              "Delete Reminder",
+              "Are you sure you want to delete this reminder?",
+              [
+                {
+                  text: "Cancel",
+                  style: "cancel",
+                },
+                {
+                  text: "Delete",
+                  style: "destructive",
+                  onPress: async () => {
+                    if (deleting) return;
+                    setDeleting(true);
+
+                    try {
+                      if (reminder.notificationId) {
+                        await cancelReminderNotification(
+                          reminder.notificationId
+                        );
+                      }
+
+                      await deleteReminder(reminder.id);
+
+                      Alert.alert(
+                        "Deleted",
+                        "Reminder deleted successfully.",
+                        [
+                          {
+                            text: "OK",
+                            onPress: () => router.back(),
+                          },
+                        ]
+                      );
+                    } catch (error) {
+                      console.error(
+                        "Failed to delete reminder:",
+                        error
+                      );
+                      setDeleting(false);
+
+                      Alert.alert(
+                        "Error",
+                        "Unable to delete the reminder."
+                      );
+                    }
+                  },
+                },
+              ]
+            )
+          }
+        >
+          <Text style={styles.deleteButtonText}>
+            {deleting ? "Deleting..." : "Delete Reminder"}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: "#F7F8FA",
+  },
+
+  center: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#F7F8FA",
+  },
+
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 20,
+    paddingTop: 55,
+    paddingBottom: 20,
+  },
+
+  back: {
+    fontSize: 36,
+    color: "#111111",
+  },
+
+  title: {
+    fontSize: 20,
+    fontWeight: "700",
+    color: "#111111",
+  },
+
+  content: {
+    padding: 20,
+  },
+
+  iconContainer: {
+    width: 70,
+    height: 70,
+    borderRadius: 20,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "center",
+    marginBottom: 16,
+  },
+
+  icon: {
+    fontSize: 32,
+  },
+
+  name: {
+    fontSize: 26,
+    fontWeight: "700",
+    color: "#111111",
+    textAlign: "center",
+  },
+
+  category: {
+    fontSize: 15,
+    color: "#777777",
+    textAlign: "center",
+    marginTop: 6,
+  },
+
+  infoCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 20,
+    marginTop: 30,
+  },
+
+  label: {
+    fontSize: 13,
+    color: "#777777",
+    marginBottom: 5,
+  },
+
+  value: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#111111",
+    marginBottom: 10,
+  },
+
+  deleteButton: {
+    marginTop: 20,
+    backgroundColor: "#FFECEC",
+    paddingVertical: 15,
+    borderRadius: 12,
+    alignItems: "center",
+  },
+
+  deleteButtonText: {
+    color: "#D32F2F",
+    fontSize: 16,
+    fontWeight: "600",
+  },
+
+  errorTitle: {
+    fontSize: 18,
+    fontWeight: "600",
+    marginBottom: 20,
+  },
+
+  backButton: {
+    backgroundColor: "#111111",
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 10,
+  },
+
+  backButtonText: {
+    color: "#FFFFFF",
+    fontWeight: "600",
+  },
+
+  editButton: {
+  marginTop: 20,
+  backgroundColor: "#111111",
+  paddingVertical: 15,
+  borderRadius: 12,
+  alignItems: "center",
+},
+
+editButtonText: {
+  color: "#FFFFFF",
+  fontSize: 16,
+  fontWeight: "600",
+},
+
+statusBadge: {
+  alignSelf: "flex-start",
+  paddingHorizontal: 14,
+  paddingVertical: 7,
+  borderRadius: 20,
+  marginTop: 2,
+},
+
+statusBadgeText: {
+  fontSize: 13,
+  fontWeight: "700",
+},
+
+expiryMessage: {
+  fontSize: 17,
+  fontWeight: "600",
+  marginTop: 10,
+},
+
+divider: {
+  height: 1,
+  backgroundColor: "#EEEEEE",
+  marginVertical: 20,
+},
+
+categoryRow: {
+  flexDirection: "row",
+  alignItems: "center",
+},
+
+notificationIcon: {
+  fontSize: 14,
+  marginLeft: 6,
+},
+});
