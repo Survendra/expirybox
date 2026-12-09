@@ -13,7 +13,7 @@
     "android": {
       "package": "com.survendra.expirybox",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#25105C",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -27,7 +27,7 @@
     "plugins": [
       "expo-router",
       [
-      "expo-local-authentication",
+        "expo-local-authentication",
         {
           "faceIDPermission": "Allow ExpiryBox to use Face ID for secure app access."
         }
@@ -48,7 +48,8 @@
           "useSQLCipher": true
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": true,
