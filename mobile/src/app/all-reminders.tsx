@@ -345,7 +345,9 @@ export default function AllRemindersScreen() {
                     {reminder.category}
                   </Text>
 
-                  {reminder.notificationId && (
+                  {(reminder.alerts
+                    ? reminder.alerts.some((alert) => alert.enabled)
+                    : !!reminder.notificationId) && (
                     <Text style={styles.notificationIcon}>🔔</Text>
                   )}
                 </View>

@@ -1,10 +1,10 @@
-import type { Reminder } from "./reminders";
+import type { Reminder, ReminderAlert } from "./reminders";
 
 const EXPIRY_DATE_PATTERN = /^(\d{2})\/(\d{2})\/(\d{4})$/;
 const REMINDER_DATE_PATTERN =
   /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})$/;
 const APP_NAME = "ExpiryBox";
-const BACKUP_VERSION = 1;
+const BACKUP_VERSION = 2;
 
 export type BackupData = {
   app: string;
@@ -204,8 +204,24 @@ export function createBackupData(
       name: reminder.name,
       category: reminder.category,
       expiryDate: reminder.expiryDate,
+
       ...(reminder.reminderDate
         ? { reminderDate: reminder.reminderDate }
+        : {}),
+
+      ...(reminder.alerts
+        ? {
+            alerts: reminder.alerts.map((alert) => ({
+              id: alert.id,
+              reminderId: alert.reminderId,
+              type: alert.type,
+              ...(alert.offsetDays !== undefined
+                ? { offsetDays: alert.offsetDays }
+                : {}),
+              scheduledDate: alert.scheduledDate,
+              enabled: alert.enabled,
+            })),
+          }
         : {}),
     })),
   };
@@ -226,7 +242,7 @@ export function parseBackupJson(json: string): BackupData {
 
   if (
     data.app !== APP_NAME ||
-    data.version !== BACKUP_VERSION ||
+    (data.version !== 1 && data.version !== BACKUP_VERSION) ||
     typeof data.exportedAt !== "string" ||
     !Number.isFinite(Date.parse(data.exportedAt)) ||
     new Date(data.exportedAt).toISOString() !== data.exportedAt ||
@@ -258,6 +274,10 @@ export function selectNewReminders(
     .map((reminder) => ({
       ...reminder,
       notificationId: undefined,
+      alerts: reminder.alerts?.map((alert) => ({
+        ...alert,
+        notificationId: undefined,
+      })),
     }));
 
   return {
@@ -296,35 +316,64 @@ export async function restoreNewReminders(
     backupReminders,
     existingReminders
   );
-  const scheduledNotifications = new Map<string, string>();
+
+  const scheduledNotificationIds = new Set<string>();
   let notificationsUnavailable = 0;
   let notificationsSkippedPast = 0;
+
+  const now = dependencies.now?.() ?? Date.now();
 
   try {
     const notificationTargets: {
       reminder: Reminder;
+      alert?: ReminderAlert;
       date: Date;
     }[] = [];
 
     for (const reminder of selection.reminders) {
-      if (!reminder.reminderDate) {
-        continue;
+      if (reminder.alerts !== undefined) {
+        // Version 2: process every enabled alert independently.
+        for (const alert of reminder.alerts) {
+          if (!alert.enabled) {
+            continue;
+          }
+
+          const date = new Date(alert.scheduledDate);
+
+          if (!Number.isFinite(date.getTime())) {
+            throw new Error(
+              `Reminder "${reminder.name}" has an invalid alert date.`
+            );
+          }
+
+          if (date.getTime() <= now) {
+            notificationsSkippedPast += 1;
+            continue;
+          }
+
+          notificationTargets.push({
+            reminder,
+            alert,
+            date,
+          });
+        }
+      } else if (reminder.reminderDate) {
+        // Version 1 compatibility: restore the original single alert.
+        const date = parseReminderDateTime(reminder.reminderDate);
+
+        if (!date) {
+          throw new Error(
+            `Reminder "${reminder.name}" has an invalid notification date.`
+          );
+        }
+
+        if (date.getTime() <= now) {
+          notificationsSkippedPast += 1;
+          continue;
+        }
+
+        notificationTargets.push({ reminder, date });
       }
-
-      const date = parseReminderDateTime(reminder.reminderDate);
-
-      if (!date) {
-        throw new Error(
-          `Reminder "${reminder.name}" has an invalid notification date.`
-        );
-      }
-
-      if (date.getTime() <= (dependencies.now?.() ?? Date.now())) {
-        notificationsSkippedPast += 1;
-        continue;
-      }
-
-      notificationTargets.push({ reminder, date });
     }
 
     if (
@@ -340,25 +389,45 @@ export async function restoreNewReminders(
           target.reminder.id
         );
 
-        if (notificationId) {
-          target.reminder.notificationId = notificationId;
-          scheduledNotifications.set(
-            target.reminder.id,
-            notificationId
-          );
-        } else {
+        if (!notificationId) {
           notificationsUnavailable += 1;
+          continue;
+        }
+
+        scheduledNotificationIds.add(notificationId);
+
+        if (target.alert) {
+          target.alert.notificationId = notificationId;
+        } else {
+          target.reminder.notificationId = notificationId;
         }
       }
     }
 
     const mergeResult = await dependencies.merge(selection.reminders);
+
     const importedIds = new Set(
       mergeResult.imported.map((reminder) => reminder.id)
     );
-    const unusedNotificationIds = [...scheduledNotifications]
-      .filter(([reminderId]) => !importedIds.has(reminderId))
-      .map(([, notificationId]) => notificationId);
+
+    const importedNotificationIds = new Set<string>();
+
+    for (const reminder of mergeResult.imported) {
+      if (reminder.notificationId) {
+        importedNotificationIds.add(reminder.notificationId);
+      }
+
+      for (const alert of reminder.alerts ?? []) {
+        if (alert.notificationId) {
+          importedNotificationIds.add(alert.notificationId);
+        }
+      }
+    }
+
+    const unusedNotificationIds = [...scheduledNotificationIds].filter(
+      (id) => !importedNotificationIds.has(id)
+    );
+
     const notificationCleanupFailed =
       await cancelScheduledNotifications(
         unusedNotificationIds,
@@ -368,16 +437,14 @@ export async function restoreNewReminders(
     return {
       imported: mergeResult.imported.length,
       skipped: backupReminders.length - mergeResult.imported.length,
-      notificationsScheduled: mergeResult.imported.filter(
-        (reminder) => reminder.notificationId
-      ).length,
+      notificationsScheduled: importedNotificationIds.size,
       notificationsUnavailable,
       notificationsSkippedPast,
       notificationCleanupFailed,
     };
   } catch (error) {
     const cleanupFailures = await cancelScheduledNotifications(
-      scheduledNotifications.values(),
+      scheduledNotificationIds,
       dependencies.cancel
     );
 

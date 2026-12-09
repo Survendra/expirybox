@@ -1,3 +1,4 @@
+
 import {
   AndroidImportance,
   cancelScheduledNotificationAsync,
@@ -23,60 +24,57 @@ setNotificationHandler({
 
 export async function requestNotificationPermission() {
   if (Platform.OS === "android") {
-    await setNotificationChannelAsync(
-      REMINDER_CHANNEL_ID,
-      {
-        name: "ExpiryBox reminders",
-        importance: AndroidImportance.DEFAULT,
-      }
-    );
+    await setNotificationChannelAsync(REMINDER_CHANNEL_ID, {
+      name: "ExpiryBox reminders",
+      importance: AndroidImportance.DEFAULT,
+    });
   }
 
   const settings = await getPermissionsAsync();
 
   if (settings.status !== "granted") {
     const result = await requestPermissionsAsync();
-
     return result.status === "granted";
   }
 
   return true;
 }
 
-export async function scheduleReminderNotification(
+/**
+ * Schedule one individual alert for a reminder.
+ * Each alert receives its own notification ID.
+ */
+export async function scheduleReminderAlertNotification(
   name: string,
-  reminderDate: Date,
-  reminderId?: string
-
-) {
+  alertDate: Date,
+  reminderId: string
+): Promise<string | null> {
   if (
-    !(reminderDate instanceof Date) ||
-    !Number.isFinite(reminderDate.getTime()) ||
-    reminderDate.getTime() <= Date.now()
+    !(alertDate instanceof Date) ||
+    !Number.isFinite(alertDate.getTime()) ||
+    alertDate.getTime() <= Date.now()
   ) {
-    console.warn("Invalid or past reminder date. Notification not scheduled.");
+    console.warn("Invalid or past alert date. Notification not scheduled.");
     return null;
   }
 
-  const hasPermission =
-    await requestNotificationPermission();
+  const hasPermission = await requestNotificationPermission();
 
   if (!hasPermission) {
     return null;
   }
 
   const notificationId = await scheduleNotificationAsync({
-    
     content: {
       title: "ExpiryBox Reminder 🔔",
-      body: "You have an upcoming expiry reminder. Open ExpiryBox to view details.",
+      body: `Your reminder "${name}" is coming up.`,
       data: {
         reminderId,
       },
     },
     trigger: {
       type: SchedulableTriggerInputTypes.DATE,
-      date: reminderDate,
+      date: alertDate,
       ...(Platform.OS === "android"
         ? { channelId: REMINDER_CHANNEL_ID }
         : {}),
@@ -86,8 +84,54 @@ export async function scheduleReminderNotification(
   return notificationId;
 }
 
+/**
+ * Backward-compatible function for existing single-alert code.
+ */
+export async function scheduleReminderNotification(
+  name: string,
+  reminderDate: Date,
+  reminderId?: string
+) {
+  if (!reminderId) {
+    console.warn("Reminder ID is required to schedule a notification.");
+    return null;
+  }
+
+  return scheduleReminderAlertNotification(
+    name,
+    reminderDate,
+    reminderId
+  );
+}
+
+/**
+ * Cancel one individual alert.
+ */
 export async function cancelReminderNotification(
   notificationId: string
 ) {
+  if (!notificationId) return;
+
   await cancelScheduledNotificationAsync(notificationId);
+}
+
+/**
+ * Cancel all notifications belonging to a reminder.
+ */
+export async function cancelReminderNotifications(
+  notificationIds: (string | null | undefined)[]
+) {
+  const uniqueIds = [...new Set(notificationIds.filter(
+    (id): id is string => Boolean(id)
+  ))];
+
+  await Promise.all(
+    uniqueIds.map(async (id) => {
+      try {
+        await cancelScheduledNotificationAsync(id);
+      } catch (error) {
+        console.warn(`Could not cancel notification ${id}:`, error);
+      }
+    })
+  );
 }

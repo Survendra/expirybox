@@ -5,6 +5,7 @@ import * as Crypto from "expo-crypto";
 
 const DATABASE_NAME = "expirybox.db";
 const ENCRYPTION_KEY_NAME = "expirybox_database_key";
+const ALERT_MIGRATION_KEY = "multiple_alerts_migration_v1";
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
@@ -17,9 +18,7 @@ function bytesToHex(bytes: Uint8Array): string {
 async function getEncryptionKey(): Promise<string> {
   let key = await SecureStore.getItemAsync(ENCRYPTION_KEY_NAME);
 
-  if (key) {
-    return key;
-  }
+  if (key) return key;
 
   const randomBytes = await Crypto.getRandomBytesAsync(32);
   key = bytesToHex(randomBytes);
@@ -37,11 +36,65 @@ async function getEncryptionKey(): Promise<string> {
   return key;
 }
 
+async function migrateExistingAlerts(
+  db: SQLite.SQLiteDatabase
+): Promise<void> {
+  const migration = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM app_metadata WHERE key = ?",
+    ALERT_MIGRATION_KEY
+  );
+
+  if (migration?.value === "complete") return;
+
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `INSERT OR IGNORE INTO reminder_alerts
+       (id, reminderId, type, offsetDays, scheduledDate,
+        notificationId, enabled)
+       SELECT
+         'legacy:' || id,
+         id,
+         'custom',
+         NULL,
+         reminderDate,
+         notificationId,
+         1
+       FROM reminders
+       WHERE reminderDate IS NOT NULL`
+    );
+
+    const invalidCount = await db.getFirstAsync<{
+      count: number;
+    }>(
+      `SELECT COUNT(*) AS count
+       FROM reminders r
+       WHERE r.reminderDate IS NOT NULL
+       AND NOT EXISTS (
+         SELECT 1
+         FROM reminder_alerts a
+         WHERE a.id = 'legacy:' || r.id
+       )`
+    );
+
+    if ((invalidCount?.count ?? 0) > 0) {
+      throw new Error(
+        "Alert migration verification failed. Existing data was preserved."
+      );
+    }
+
+    await db.runAsync(
+      `INSERT OR REPLACE INTO app_metadata (key, value)
+       VALUES (?, ?)`,
+      ALERT_MIGRATION_KEY,
+      "complete"
+    );
+  });
+}
+
 async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
   const db = await SQLite.openDatabaseAsync(DATABASE_NAME);
 
   try {
-    // Never continue if the native binary does not support SQLCipher.
     const cipher = await db.getFirstAsync<{
       cipher_version: string;
     }>("PRAGMA cipher_version");
@@ -54,10 +107,8 @@ async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
 
     const key = await getEncryptionKey();
 
-    // The key is generated locally as hexadecimal, not user-provided SQL.
     await db.execAsync(`PRAGMA key = "x'${key}'"`);
 
-    // Verify that the database can be read using this key.
     await db.getFirstAsync("SELECT count(*) FROM sqlite_master");
 
     await db.execAsync(`
@@ -76,7 +127,26 @@ async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
         key TEXT PRIMARY KEY NOT NULL,
         value TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS reminder_alerts (
+        id TEXT PRIMARY KEY NOT NULL,
+        reminderId TEXT NOT NULL,
+        type TEXT NOT NULL CHECK (type IN ('preset', 'custom')),
+        offsetDays INTEGER,
+        scheduledDate TEXT NOT NULL,
+        notificationId TEXT,
+        enabled INTEGER NOT NULL DEFAULT 1
+          CHECK (enabled IN (0, 1)),
+        FOREIGN KEY (reminderId)
+          REFERENCES reminders(id)
+          ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_reminder_alerts_reminder
+      ON reminder_alerts(reminderId);
     `);
+
+    await migrateExistingAlerts(db);
 
     return db;
   } catch (error) {

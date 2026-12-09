@@ -15,7 +15,7 @@ import {
 import {
   cancelReminderNotification,
   requestNotificationPermission,
-  scheduleReminderNotification,
+  scheduleReminderAlertNotification,
 } from "./notifications";
 
 type ExportBackupResult = {
@@ -107,7 +107,13 @@ export async function restoreBackup(): Promise<RestoreBackupResult> {
     existingReminders,
     {
       requestPermission: requestNotificationPermission,
-      schedule: scheduleReminderNotification,
+      schedule: (name, date, reminderId) => {
+        if (!reminderId) {
+          throw new Error("Reminder ID is required to schedule a notification.");
+        }
+
+        return scheduleReminderAlertNotification(name, date, reminderId);
+      },
       cancel: cancelReminderNotification,
       merge: mergeReminders,
     }

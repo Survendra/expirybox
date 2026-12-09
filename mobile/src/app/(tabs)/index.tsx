@@ -3,6 +3,14 @@ import { useState, useCallback } from "react";
 import { getReminders, Reminder } from "@/storage/reminders";
 import { useFocusEffect, router } from "expo-router";
 
+function getGreeting() {
+  const hour = new Date().getHours();
+
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
 function getCategoryIcon(category: string) {
   const icons: Record<string, string> = {
     Insurance: "🛡️",
@@ -166,7 +174,7 @@ export default function HomeScreen() {
     <ScrollView style={styles.container}>
       <View style={styles.header}>
         <View>
-          <Text style={styles.greeting}>Good afternoon 👋</Text>
+          <Text style={styles.greeting}>{getGreeting()} 👋</Text>
           <Text style={styles.title}>ExpiryBox</Text>
         </View>
 
@@ -306,7 +314,11 @@ export default function HomeScreen() {
             date={getExpiryText(reminder.expiryDate)}
             category={reminder.category}
             status={getExpiryStatus(reminder.expiryDate)}
-            hasNotification={!!reminder.notificationId}
+            hasNotification={
+              reminder.alerts
+                ? reminder.alerts.some((alert) => alert.enabled)
+                : !!reminder.notificationId
+            }
           />
         ))
       )}
@@ -556,6 +568,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#111",
     borderRadius: 16,
     paddingVertical: 17,
+    paddingHorizontal: 20,
     alignItems: "center",
     marginTop: 10,
     marginBottom: 40,

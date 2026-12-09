@@ -13,7 +13,7 @@ import {
   type Reminder,
 } from "@/storage/reminders";
 
-import { cancelReminderNotification } from "@/storage/notifications";
+import { cancelReminderNotifications } from "@/storage/notifications";
 
 function getExpiryMessage(expiryDate: string): string {
   const [datePart] = expiryDate.split(" ");
@@ -231,15 +231,50 @@ export default function ReminderDetailsScreen() {
             {getExpiryMessage(reminder.expiryDate)}
           </Text>
 
-          {reminder.reminderDate && (
+          {(reminder.alerts ?? []).length > 0 && (
             <>
               <View style={styles.divider} />
 
-              <Text style={styles.label}>Reminder</Text>
+              <Text style={styles.label}>Reminder Alerts</Text>
 
-              <Text style={styles.value}>
-                🔔 {reminder.reminderDate}
-              </Text>
+              {reminder.alerts!.map((alert) => {
+                const alertDate = new Date(alert.scheduledDate);
+
+                return (
+                  <View
+                    key={alert.id}
+                    style={{
+                      marginTop: 10,
+                      padding: 12,
+                      backgroundColor: "#F7F8FA",
+                      borderRadius: 10,
+                    }}
+                  >
+                    <Text style={styles.value}>
+                      🔔 {alert.type === "preset"
+                        ? `${alert.offsetDays} days before expiry`
+                        : "Custom alert"}
+                    </Text>
+
+                    <Text style={{ color: "#555555", marginBottom: 5 }}>
+                      {alertDate.toLocaleDateString()} at{" "}
+                      {alertDate.toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </Text>
+
+                    <Text
+                      style={{
+                        color: alert.enabled ? "#16834A" : "#777777",
+                        fontWeight: "600",
+                      }}
+                    >
+                      {alert.enabled ? "Enabled" : "Disabled"}
+                    </Text>
+                  </View>
+                );
+              })}
             </>
           )}
         </View>
@@ -282,12 +317,21 @@ export default function ReminderDetailsScreen() {
                     setDeleting(true);
 
                     try {
-                      if (reminder.notificationId) {
-                        await cancelReminderNotification(
-                          reminder.notificationId
-                        );
+                     const notificationIds = [
+                        ...(reminder.alerts ?? [])
+                          .map((alert) => alert.notificationId)
+                          .filter((value): value is string => Boolean(value)),
+                      ];
+
+                      // Include the legacy notification ID if it isn't already listed.
+                      if (
+                        reminder.notificationId &&
+                        !notificationIds.includes(reminder.notificationId)
+                      ) {
+                        notificationIds.push(reminder.notificationId);
                       }
 
+                      await cancelReminderNotifications(notificationIds);
                       await deleteReminder(reminder.id);
 
                       Alert.alert(

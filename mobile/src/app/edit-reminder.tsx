@@ -16,11 +16,12 @@ import {
   getReminderById,
   updateReminder,
   type Reminder,
+  type ReminderAlert,
 } from "@/storage/reminders";
 
 import {
-  scheduleReminderNotification,
-  cancelReminderNotification,
+  scheduleReminderAlertNotification,
+  cancelReminderNotifications,
 } from "@/storage/notifications";
 
 const categories = [
@@ -46,13 +47,19 @@ export default function EditReminderScreen() {
   const [category, setCategory] = useState("");
 
   const [expiryDate, setExpiryDate] = useState<Date | null>(null);
-  const [reminderDate, setReminderDate] = useState<Date | null>(null);
-
+  const [alerts, setAlerts] = useState<ReminderAlert[]>([]);
+  const [editingCustomAlertId, setEditingCustomAlertId] = useState<string | null>(null);
   const [showExpiryPicker, setShowExpiryPicker] = useState(false);
-  const [showReminderPicker, setShowReminderPicker] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [showReminderTimePicker, setShowReminderTimePicker] =
-    useState(false);
+  const [showCustomDatePicker, setShowCustomDatePicker] = useState(false);
+  const [showCustomTimePicker, setShowCustomTimePicker] = useState(false);
+
+  const [customAlertDate, setCustomAlertDate] = useState<Date>(() => {
+    const date = new Date();
+    date.setDate(date.getDate() + 1);
+    date.setHours(9, 0, 0, 0);
+    return date;
+  });
 
   useEffect(() => {
     const loadReminder = async () => {
@@ -76,10 +83,7 @@ export default function EditReminderScreen() {
         setCategory(data.category);
 
         setExpiryDate(parseDate(data.expiryDate));
-
-        if (data.reminderDate) {
-          setReminderDate(parseDate(data.reminderDate));
-        }
+        setAlerts(data.alerts ?? []);
       } catch (error) {
         console.error("Failed to load reminder:", error);
 
@@ -146,46 +150,55 @@ export default function EditReminderScreen() {
     const trimmedName = name.trim();
 
     if (!trimmedName) {
-      Alert.alert(
-        "Missing item name",
-        "Please enter what you want to remember."
-      );
+      Alert.alert("Missing item name", "Please enter what you want to remember.");
       return;
     }
 
     if (!category) {
-      Alert.alert(
-        "Missing category",
-        "Please select a category."
-      );
+      Alert.alert("Missing category", "Please select a category.");
       return;
     }
 
     if (!expiryDate) {
-      Alert.alert(
-        "Missing expiry date",
-        "Please select an expiry date."
-      );
+      Alert.alert("Missing expiry date", "Please select an expiry date.");
       return;
     }
 
-    if (reminderDate) {
-      const reminderDay = new Date(
-        reminderDate.getFullYear(),
-        reminderDate.getMonth(),
-        reminderDate.getDate()
-      );
+    const now = new Date();
 
-      const expiryDay = new Date(
-        expiryDate.getFullYear(),
-        expiryDate.getMonth(),
-        expiryDate.getDate()
-      );
+    // Recalculate preset dates; preserve custom dates.
+    const updatedAlerts = alerts.map((alert) => {
+      if (alert.type !== "preset" || alert.offsetDays === undefined) {
+        return alert;
+      }
 
-      if (reminderDay > expiryDay) {
+      const date = new Date(expiryDate);
+      date.setDate(date.getDate() - alert.offsetDays);
+      date.setHours(9, 0, 0, 0);
+
+      return {
+        ...alert,
+        scheduledDate: date.toISOString(),
+      };
+    });
+
+    for (const alert of updatedAlerts) {
+      if (!alert.enabled) continue;
+
+      const alertDate = new Date(alert.scheduledDate);
+
+      if (Number.isNaN(alertDate.getTime()) || alertDate <= now) {
         Alert.alert(
-          "Invalid reminder date",
-          "The reminder date cannot be after the expiry date."
+          "Invalid alert",
+          "An enabled alert is in the past. Disable or update it before saving."
+        );
+        return;
+      }
+
+      if (alertDate > expiryDate) {
+        Alert.alert(
+          "Invalid alert",
+          "An alert cannot be after the expiry date."
         );
         return;
       }
@@ -193,97 +206,73 @@ export default function EditReminderScreen() {
 
     setSaving(true);
 
-    try {
-      let replacementNotificationId: string | undefined;
+    const newNotificationIds: string[] = [];
+    const oldNotificationIds = (reminder.alerts ?? [])
+      .map((alert) => alert.notificationId)
+      .filter((value): value is string => Boolean(value));
 
-      try {
-        if (reminderDate) {
-          replacementNotificationId =
-            (await scheduleReminderNotification(
+    try {
+      const finalAlerts: ReminderAlert[] = [];
+
+      for (const alert of updatedAlerts) {
+        let notificationId: string | undefined;
+
+        if (alert.enabled) {
+          notificationId =
+            (await scheduleReminderAlertNotification(
               trimmedName,
-              reminderDate,
+              new Date(alert.scheduledDate),
               reminder.id
             )) ?? undefined;
-        }
 
-        const updatedReminder: Reminder = {
-          id: reminder.id,
-          name: trimmedName,
-          category,
-          expiryDate: formatDate(expiryDate),
-          reminderDate: reminderDate
-            ? formatDateTime(reminderDate)
-            : undefined,
-          notificationId: replacementNotificationId,
-        };
-
-        await updateReminder(updatedReminder);
-        setReminder(updatedReminder);
-      } catch (error) {
-        console.error("Failed to update reminder:", error);
-
-        if (replacementNotificationId) {
-          try {
-            await cancelReminderNotification(
-              replacementNotificationId
-            );
-          } catch (cleanupError) {
-            console.error(
-              "Failed to cancel replacement notification:",
-              cleanupError
-            );
+          if (notificationId) {
+            newNotificationIds.push(notificationId);
           }
         }
 
-        Alert.alert(
-          "Error",
-          "Unable to update the reminder. Please try again."
-        );
-        return;
+        finalAlerts.push({
+          ...alert,
+          notificationId,
+        });
       }
 
-      let previousNotificationCancelFailed = false;
+      const firstEnabled = finalAlerts.find((alert) => alert.enabled);
 
-      if (
-        reminder.notificationId &&
-        reminder.notificationId !== replacementNotificationId
-      ) {
-        try {
-          await cancelReminderNotification(reminder.notificationId);
-        } catch (error) {
-          previousNotificationCancelFailed = true;
-          console.error(
-            "Failed to cancel previous notification:",
-            error
-          );
-        }
-      }
+      const updatedReminder: Reminder = {
+        ...reminder,
+        name: trimmedName,
+        category,
+        expiryDate: formatDate(expiryDate),
+        reminderDate: firstEnabled
+          ? formatDateTime(new Date(firstEnabled.scheduledDate))
+          : undefined,
+        notificationId: firstEnabled?.notificationId,
+        alerts: finalAlerts,
+      };
 
-      const messages = [];
+      await updateReminder(updatedReminder);
 
-      if (reminderDate && !replacementNotificationId) {
-        messages.push(
-          "Notification permission is unavailable."
-        );
-      }
+      setReminder(updatedReminder);
+      setAlerts(finalAlerts);
 
-      if (previousNotificationCancelFailed) {
-        messages.push(
-          "The previous notification could not be canceled."
-        );
-      }
+      // Cancel old notifications only after the database update succeeds.
+      await cancelReminderNotifications(oldNotificationIds);
+
+      Alert.alert("Updated", "Reminder updated successfully.", [
+        {
+          text: "OK",
+          onPress: () => router.back(),
+        },
+      ]);
+    } catch (error) {
+      console.error("Failed to update reminder:", error);
+
+      // Keep the old notifications active if the update fails.
+      await cancelReminderNotifications(newNotificationIds);
 
       Alert.alert(
-        "Updated",
-        messages.length > 0
-          ? `Reminder updated, but ${messages.join(" ")}`
-          : "Reminder updated successfully.",
-        [
-          {
-            text: "OK",
-            onPress: () => router.back(),
-          },
-        ]
+        "Error",
+        "Unable to update the reminder. Please try again."
       );
     } finally {
       setSaving(false);
@@ -405,146 +394,257 @@ export default function EditReminderScreen() {
                 }
 
                 setExpiryDate(selectedDate);
-
-                if (reminderDate) {
-                  const reminderDay = new Date(
-                    reminderDate.getFullYear(),
-                    reminderDate.getMonth(),
-                    reminderDate.getDate()
-                  );
-
-                  const expiryDay = new Date(
-                    selectedDate.getFullYear(),
-                    selectedDate.getMonth(),
-                    selectedDate.getDate()
-                  );
-
-                  if (reminderDay > expiryDay) {
-                    setReminderDate(null);
-                  }
-                }
               }
             }}
           />
         )}
 
-        <Text style={styles.label}>Remind me on (Optional)</Text>
+        <Text style={styles.label}>Reminder Alerts</Text>
+
+        <Text style={styles.placeholderText}>
+          Choose multiple alerts for this reminder.
+        </Text>
+
+        {/* Preset alerts */}
+        <Text style={styles.label}>Preset Alerts</Text>
+
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {[30, 14, 7, 1].map((days) => {
+            const isSelected = alerts.some(
+              (alert) => alert.type === "preset" && alert.offsetDays === days
+            );
+
+            return (
+              <Pressable
+                key={days}
+                style={[
+                  styles.dateInput,
+                  {
+                    paddingHorizontal: 14,
+                    opacity: isSelected ? 0.5 : 1,
+                  },
+                ]}
+                disabled={isSelected}
+                onPress={() => {
+                  if (!expiryDate) return;
+
+                  const scheduledDate = new Date(expiryDate);
+                  scheduledDate.setDate(scheduledDate.getDate() - days);
+                  scheduledDate.setHours(9, 0, 0, 0);
+
+                  if (scheduledDate <= new Date()) {
+                    Alert.alert(
+                      "Invalid alert",
+                      `The ${days}-day alert would be in the past.`
+                    );
+                    return;
+                  }
+
+                  setAlerts((previous) => [
+                    ...previous,
+                    {
+                      id: `preset-${reminder?.id}-${days}`,
+                      reminderId: reminder!.id,
+                      type: "preset",
+                      offsetDays: days,
+                      scheduledDate: scheduledDate.toISOString(),
+                      enabled: true,
+                    },
+                  ]);
+                }}
+              >
+                <Text style={styles.dateText}>
+                  {isSelected ? "✓ " : "+ "}
+                  {days} days before
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {/* Existing alerts */}
+        <Text style={styles.label}>Your Alerts</Text>
+
+        {alerts.length === 0 ? (
+          <Text style={styles.placeholderText}>
+            No alerts added yet.
+          </Text>
+        ) : (
+          alerts.map((alert) => {
+            const alertDate = new Date(alert.scheduledDate);
+
+            return (
+              <View
+                key={alert.id}
+                style={{
+                  padding: 12,
+                  marginBottom: 10,
+                  borderWidth: 1,
+                  borderColor: "#D1D5DB",
+                  borderRadius: 10,
+                  gap: 8,
+                }}
+              >
+                <Text style={styles.dateText}>
+                  {alert.type === "preset"
+                    ? `${alert.offsetDays} days before expiry`
+                    : "Custom alert"}
+                </Text>
+
+                <Text style={styles.placeholderText}>
+                  {alertDate.toLocaleDateString()} at{" "}
+                  {alertDate.toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </Text>
+
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+                  <Pressable
+                    onPress={() => {
+                      setAlerts((previous) =>
+                        previous.map((item) =>
+                          item.id === alert.id
+                            ? { ...item, enabled: !item.enabled }
+                            : item
+                        )
+                      );
+                    }}
+                  >
+                    <Text style={styles.dateText}>
+                      {alert.enabled ? "Disable" : "Enable"}
+                    </Text>
+                  </Pressable>
+
+                  {alert.type === "custom" && (
+                    <Pressable
+                      onPress={() => {
+                        setEditingCustomAlertId(alert.id);
+                        setCustomAlertDate(new Date(alert.scheduledDate));
+                        setShowCustomDatePicker(true);
+                      }}
+                    >
+                      <Text style={styles.dateText}>Edit</Text>
+                    </Pressable>
+                  )}
+
+                  <Pressable
+                    onPress={() => {
+                      setAlerts((previous) =>
+                        previous.filter((item) => item.id !== alert.id)
+                      );
+                    }}
+                  >
+                    <Text style={{ color: "#DC2626", fontWeight: "600" }}>
+                      Remove
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            );
+          })
+        )}
+
+        {/* Add custom alert */}
+        <Text style={styles.label}>Custom Alert</Text>
 
         <Pressable
           style={styles.dateInput}
-          onPress={() => setShowReminderPicker(true)}
+          onPress={() => {
+            setEditingCustomAlertId(null);
+            setCustomAlertDate(new Date(Date.now() + 24 * 60 * 60 * 1000));
+            setShowCustomDatePicker(true);
+          }}
         >
-          <Text
-            style={
-              reminderDate
-                ? styles.dateText
-                : styles.placeholderText
-            }
-          >
-            {reminderDate
-              ? formatDate(reminderDate)
-              : "Select reminder date"}
-          </Text>
-
-          <Text style={styles.calendarIcon}>🔔</Text>
+          <Text style={styles.dateText}>+ Add Custom Alert</Text>
         </Pressable>
 
-        {showReminderPicker && (
+        {showCustomDatePicker && (
           <DateTimePicker
-            value={reminderDate || new Date()}
+            value={customAlertDate}
             mode="date"
-            display={
-              Platform.OS === "ios"
-                ? "spinner"
-                : "default"
-            }
+            display={Platform.OS === "ios" ? "spinner" : "default"}
             minimumDate={new Date()}
             onChange={(event, selectedDate) => {
-              setShowReminderPicker(false);
+              setShowCustomDatePicker(false);
 
-              if (selectedDate) {
-                const updatedDate = new Date(
-                  selectedDate
-                );
+              if (event.type === "dismissed" || !selectedDate) return;
 
-                // Preserve existing reminder time
-                // when changing the date.
-                if (reminderDate) {
-                  updatedDate.setHours(
-                    reminderDate.getHours(),
-                    reminderDate.getMinutes(),
-                    0,
-                    0
-                  );
-                } else {
-                  // Default time for a newly selected
-                  // reminder date.
-                  updatedDate.setHours(
-                    new Date().getHours(),
-                    new Date().getMinutes(),
-                    0,
-                    0
-                  );
-                }
+              const updatedDate = new Date(customAlertDate);
+              updatedDate.setFullYear(
+                selectedDate.getFullYear(),
+                selectedDate.getMonth(),
+                selectedDate.getDate()
+              );
 
-                setReminderDate(updatedDate);
-              }
+              setCustomAlertDate(updatedDate);
+              setShowCustomTimePicker(true);
             }}
           />
         )}
 
-        {reminderDate && (
-          <>
-            <Text style={styles.label}>
-              Reminder Time
-            </Text>
-
-            <Pressable
-              style={styles.dateInput}
-              onPress={() =>
-                setShowReminderTimePicker(true)
-              }
-            >
-              <Text style={styles.dateText}>
-                {reminderDate.toLocaleTimeString([], {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </Text>
-
-              <Text style={styles.calendarIcon}>
-                🕐
-              </Text>
-            </Pressable>
-          </>
-        )}
-
-        {showReminderTimePicker && reminderDate && (
+        {showCustomTimePicker && (
           <DateTimePicker
-            value={reminderDate}
+            value={customAlertDate}
             mode="time"
-            display={
-              Platform.OS === "ios"
-                ? "spinner"
-                : "default"
-            }
+            display={Platform.OS === "ios" ? "spinner" : "default"}
             onChange={(event, selectedTime) => {
-              setShowReminderTimePicker(false);
+              setShowCustomTimePicker(false);
 
-              if (selectedTime) {
-                const updatedDate = new Date(
-                  reminderDate
+              if (event.type === "dismissed" || !selectedTime) return;
+
+              const updatedDate = new Date(customAlertDate);
+              updatedDate.setHours(
+                selectedTime.getHours(),
+                selectedTime.getMinutes(),
+                0,
+                0
+              );
+
+              setCustomAlertDate(updatedDate);
+
+              if (editingCustomAlertId) {
+                setAlerts((previous) =>
+                  previous.map((alert) =>
+                    alert.id === editingCustomAlertId
+                      ? {
+                          ...alert,
+                          scheduledDate: updatedDate.toISOString(),
+                        }
+                      : alert
+                  )
                 );
 
-                updatedDate.setHours(
-                  selectedTime.getHours(),
-                  selectedTime.getMinutes(),
-                  0,
-                  0
-                );
-
-                setReminderDate(updatedDate);
+                setEditingCustomAlertId(null);
+                return;
               }
+
+              if (updatedDate <= new Date()) {
+                Alert.alert("Invalid date", "Please choose a future date and time.");
+                return;
+              }
+
+              if (
+                expiryDate &&
+                updatedDate.toDateString() > expiryDate.toDateString()
+              ) {
+                Alert.alert(
+                  "Invalid date",
+                  "The alert cannot be after the expiry date."
+                );
+                return;
+              }
+
+              setAlerts((previous) => [
+                ...previous,
+                {
+                  id: `custom-${Date.now()}-${Math.random()}`,
+                  reminderId: reminder!.id,
+                  type: "custom",
+                  scheduledDate: updatedDate.toISOString(),
+                  enabled: true,
+                },
+              ]);
             }}
           />
         )}

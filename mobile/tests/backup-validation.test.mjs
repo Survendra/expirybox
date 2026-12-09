@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   createBackupData,
+  isValidReminder,
   parseStoredReminders,
   parseBackupJson,
   selectNewReminders,
@@ -69,6 +70,30 @@ test("rejects malformed dates and empty fields", () => {
       () => parseBackupJson(JSON.stringify(createBackup([reminder]))),
       /valid ExpiryBox backup/
     );
+  }
+});
+
+test("validates optional reminder alerts", () => {
+  const alert = {
+    id: "alert-1",
+    reminderId: validReminder.id,
+    type: "preset",
+    offsetDays: 7,
+    scheduledDate: "2027-01-08T09:00:00.000Z",
+    enabled: true,
+  };
+  const reminderWithAlert = { ...validReminder, alerts: [alert] };
+  assert.equal(isValidReminder(reminderWithAlert), true);
+  assert.deepEqual(reminderWithAlert.alerts, [alert]);
+
+  const invalidAlerts = [
+    [alert, alert],
+    [{ ...alert, offsetDays: 0 }],
+    [{ ...alert, reminderId: "another-reminder" }],
+  ];
+
+  for (const alerts of invalidAlerts) {
+    assert.equal(isValidReminder({ ...validReminder, alerts }), false);
   }
 });
 
