@@ -212,7 +212,10 @@ export default function CalendarScreen() {
     setSelectedDate(today);
   };
 
-  const todayKey = dateKey(new Date());
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const todayKey = dateKey(today);
+  const canAddReminder = selectedDate >= today;
 
   return (
     <ScrollView
@@ -433,14 +436,21 @@ export default function CalendarScreen() {
         })
       )}
 
-      <Pressable
-        style={styles.addButton}
-        onPress={() => router.push("/add-reminder")}
-      >
-        <Text style={styles.addButtonText}>
-          + Add Reminder
-        </Text>
-      </Pressable>
+      {canAddReminder && (
+        <Pressable
+          style={styles.addButton}
+          onPress={() =>
+            router.push({
+              pathname: "/add-reminder",
+              params: { expiryDate: dateKey(selectedDate) },
+            })
+          }
+        >
+          <Text style={styles.addButtonText}>
+            + Add Reminder
+          </Text>
+        </Pressable>
+      )}
     </ScrollView>
   );
 }
@@ -467,7 +477,7 @@ const styles = StyleSheet.create({
   },
   content: {
     padding: 20,
-    paddingTop: 60,
+    paddingTop: 12,
     paddingBottom: 40,
   },
   header: {

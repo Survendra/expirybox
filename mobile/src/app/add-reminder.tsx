@@ -9,15 +9,42 @@ import {
   View,
 } from "react-native";
 import { useState } from "react";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { saveReminder, type ReminderAlert } from "@/storage/reminders";
 import { scheduleReminderAlertNotification, cancelReminderNotifications, } from "@/storage/notifications";
 
+function getInitialExpiryDate(value?: string): Date | null {
+  if (!value) return null;
+
+  const [year, month, day] = value.split("-").map(Number);
+  if (!year || !month || !day) return null;
+
+  const date = new Date(year, month - 1, day);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  date.setHours(0, 0, 0, 0);
+
+  return date >= today ? date : null;
+}
+
 export default function AddReminderScreen() {
+  const { expiryDate: initialExpiryDate } = useLocalSearchParams<{
+    expiryDate?: string;
+  }>();
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
-  const [expiryDate, setExpiryDate] = useState<Date | null>(null);
+  const [expiryDate, setExpiryDate] = useState<Date | null>(() =>
+    getInitialExpiryDate(initialExpiryDate)
+  );
   const [showExpiryPicker, setShowExpiryPicker] = useState(false);
   const [saving, setSaving] = useState(false);
   const [selectedPresets, setSelectedPresets] = useState<number[]>([]);
@@ -28,8 +55,8 @@ export default function AddReminderScreen() {
 
   const [customAlertDate, setCustomAlertDate] = useState<Date>(() => {
     const date = new Date();
-    date.setDate(date.getDate() + 1);
-    date.setHours(9, 0, 0, 0);
+    date.setSeconds(0, 0);
+    date.setMinutes(date.getMinutes() + 1);
     return date;
   });
 

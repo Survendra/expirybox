@@ -6,7 +6,11 @@ import {
   ScrollView,
   TextInput,
 } from "react-native";
-import { router, useFocusEffect } from "expo-router";
+import {
+  router,
+  useFocusEffect,
+  useLocalSearchParams,
+} from "expo-router";
 import { useCallback, useState } from "react";
 
 import {
@@ -101,13 +105,20 @@ function getCategoryIcon(category: string) {
 }
 
 export default function AllRemindersScreen() {
+  const { filter: initialFilter } = useLocalSearchParams<{
+    filter?: string;
+  }>();
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<
     "all" | "soon" | "expired"
-  >("all");
+  >(() =>
+    initialFilter === "soon" || initialFilter === "expired"
+      ? initialFilter
+      : "all"
+  );
 
   const loadReminders = useCallback(async () => {
     try {

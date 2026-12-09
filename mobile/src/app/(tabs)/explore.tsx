@@ -25,7 +25,10 @@ import {
 const BIOMETRIC_LOCK_KEY = "expirybox_biometric_enabled";
 
 export default function SettingsScreen() {
-  const [working, setWorking] = useState(false);
+  const [backupOperation, setBackupOperation] = useState<
+    "export" | "restore" | null
+  >(null);
+  const working = backupOperation !== null;
   const [biometricEnabled, setBiometricEnabled] = useState(false);
   const [biometricLoading, setBiometricLoading] = useState(true);
 
@@ -123,7 +126,7 @@ export default function SettingsScreen() {
     if (working) return;
 
     try {
-      setWorking(true);
+      setBackupOperation("export");
       const result = await exportBackup();
 
       Alert.alert(
@@ -142,7 +145,7 @@ export default function SettingsScreen() {
           : "Unable to create your backup. Please try again."
       );
     } finally {
-      setWorking(false);
+      setBackupOperation(null);
     }
   };
 
@@ -166,7 +169,7 @@ export default function SettingsScreen() {
           text: "Continue",
           onPress: async () => {
             try {
-              setWorking(true);
+              setBackupOperation("restore");
 
               const result = await restoreBackup();
 
@@ -221,7 +224,7 @@ export default function SettingsScreen() {
                   : "Unable to restore your backup. No reminders were imported."
               );
             } finally {
-              setWorking(false);
+              setBackupOperation(null);
             }
           },
         },
@@ -319,7 +322,7 @@ export default function SettingsScreen() {
             disabled={working}
           >
             <Text style={styles.primaryButtonText}>
-              {working ? "Please wait..." : "Export Backup"}
+              {backupOperation === "export" ? "Exporting..." : "Export Backup"}
             </Text>
           </Pressable>
         </View>
@@ -341,7 +344,9 @@ export default function SettingsScreen() {
             disabled={working}
           >
             <Text style={styles.secondaryButtonText}>
-              {working ? "Please wait..." : "Restore Backup"}
+              {backupOperation === "restore"
+                ? "Restoring..."
+                : "Restore Backup"}
             </Text>
           </Pressable>
         </View>
@@ -361,7 +366,7 @@ const styles = StyleSheet.create({
   },
   content: {
     padding: 22,
-    paddingTop: 55,
+    paddingTop: 12,
     paddingBottom: 40,
   },
   header: {

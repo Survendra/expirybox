@@ -290,7 +290,7 @@ export default function ReminderDetailsScreen() {
             }
             >
             <Text style={styles.editButtonText}>
-                Edit Reminder
+                {expiryStatus.label === "Expired" ? "Renew" : "Edit Reminder"}
             </Text>
         </Pressable>
 
