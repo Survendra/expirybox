@@ -9,6 +9,7 @@ import {
   View,
   DeviceEventEmitter,
 } from "react-native";
+import { router } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 
 import {
@@ -233,7 +234,18 @@ export default function SettingsScreen() {
       style={styles.screen}
       contentContainerStyle={styles.content}
     >
-      <Text style={styles.heading}>Settings</Text>
+      <View style={styles.header}>
+        <Pressable
+          style={styles.backButton}
+          onPress={() => router.back()}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+        >
+          <Text style={styles.backButtonText}>‹</Text>
+        </Pressable>
+
+        <Text style={styles.heading}>Settings</Text>
+      </View>
       <Text style={styles.subtitle}>
         Manage your ExpiryBox security, data and backups.
       </Text>
@@ -351,6 +363,22 @@ const styles = StyleSheet.create({
     padding: 22,
     paddingTop: 55,
     paddingBottom: 40,
+  },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  backButton: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  backButtonText: {
+    fontSize: 40,
+    color: "#171717",
+    lineHeight: 40,
   },
   heading: {
     fontSize: 30,
