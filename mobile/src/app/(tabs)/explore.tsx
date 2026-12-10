@@ -43,23 +43,33 @@ export default function SettingsScreen() {
   const [preferenceBusy, setPreferenceBusy] = useState(false);
   const [biometricEnabled, setBiometricEnabled] = useState(false);
   const [biometricLoading, setBiometricLoading] = useState(true);
+  const [biometricLoadError, setBiometricLoadError] = useState(false);
 
   useEffect(() => {
+    let active = true;
+
     async function loadBiometricSetting() {
       try {
         const value = await SecureStore.getItemAsync(
           BIOMETRIC_LOCK_KEY
         );
 
-        setBiometricEnabled(value === "true");
+        if (active) setBiometricEnabled(value === "true");
       } catch (error) {
+        if (!active) return;
         console.error("Unable to load biometric setting:", error);
+        setBiometricEnabled(true);
+        setBiometricLoadError(true);
       } finally {
-        setBiometricLoading(false);
+        if (active) setBiometricLoading(false);
       }
     }
 
     loadBiometricSetting();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleNotificationToggle = async () => {
@@ -92,16 +102,17 @@ export default function SettingsScreen() {
       await updatePreferences({ notificationsEnabled: true });
 
       try {
-        await rescheduleEnabledReminderNotifications();
+        const result = await rescheduleEnabledReminderNotifications();
+        Alert.alert(
+          "Notifications enabled",
+          result.unavailable > 0
+            ? `${result.scheduled} alert(s) were scheduled; ${result.unavailable} could not be scheduled. Check notification permission and device limits.`
+            : "Future enabled reminder alerts have been scheduled."
+        );
       } catch (error) {
         await updatePreferences({ notificationsEnabled: false });
         throw error;
       }
-
-      Alert.alert(
-        "Notifications enabled",
-        "Future enabled reminder alerts have been scheduled."
-      );
     } catch (error) {
       console.error("Failed to update notification preference:", error);
 
@@ -159,7 +170,13 @@ export default function SettingsScreen() {
 
       if (preferences.notificationsEnabled) {
         try {
-          await rescheduleEnabledReminderNotifications();
+          const result = await rescheduleEnabledReminderNotifications();
+          if (result.unavailable > 0) {
+            Alert.alert(
+              "Language updated",
+              `Your language was saved, but ${result.unavailable} reminder notification(s) could not be rescheduled. Check notification permission and device limits.`
+            );
+          }
         } catch (error) {
           console.error(
             "Language was saved, but notifications could not be rescheduled:",
@@ -185,7 +202,7 @@ export default function SettingsScreen() {
   };
 
   const handleBiometricToggle = async () => {
-    if (biometricLoading || biometricEnabled && working) return;
+    if (biometricLoading || biometricLoadError || working) return;
 
     try {
       setBiometricLoading(true);
@@ -567,12 +584,18 @@ export default function SettingsScreen() {
           <View style={styles.toggleRow}>
             <View style={styles.toggleTextContainer}>
               <Text style={styles.toggleTitle}>
-                {biometricEnabled ? "Enabled" : "Disabled"}
+                {biometricLoadError
+                  ? "Unable to verify"
+                  : biometricEnabled
+                    ? "Enabled"
+                    : "Disabled"}
               </Text>
               <Text style={styles.toggleDescription}>
-                {biometricEnabled
-                  ? "Biometric protection is turned on."
-                  : "Require biometrics to protect your app."}
+                {biometricLoadError
+                  ? "App lock is being treated as enabled because its saved status could not be read. Restart the app to retry."
+                  : biometricEnabled
+                    ? "Biometric protection is turned on."
+                    : "Require biometrics to protect your app."}
               </Text>
             </View>
 
@@ -580,10 +603,11 @@ export default function SettingsScreen() {
               style={[
                 styles.toggle,
                 biometricEnabled && styles.toggleActive,
-                biometricLoading && styles.disabledButton,
+                (biometricLoading || biometricLoadError || working) &&
+                  styles.disabledButton,
               ]}
               onPress={handleBiometricToggle}
-              disabled={biometricLoading}
+              disabled={biometricLoading || biometricLoadError || working}
               accessibilityRole="switch"
               accessibilityState={{ checked: biometricEnabled }}
               accessibilityLabel="Biometric app lock"

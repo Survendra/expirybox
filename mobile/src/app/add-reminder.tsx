@@ -2,6 +2,7 @@ import {
   Platform,
   StyleSheet,
 } from "react-native";
+import * as Crypto from "expo-crypto";
 import { useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -113,7 +114,7 @@ export default function AddReminderScreen() {
     setCustomAlerts((previous) => [
       ...previous,
       {
-        id: `custom-${Date.now()}-${Math.random()}`,
+        id: `custom-${Crypto.randomUUID()}`,
         date: new Date(customAlertDate),
         enabled: true,
       },
@@ -162,6 +163,8 @@ export default function AddReminderScreen() {
     ];
 
   const handleSave = async () => {
+    if (saving) return;
+
     if (!name.trim()) {
       Alert.alert(
         "Missing item name",
@@ -181,7 +184,7 @@ export default function AddReminderScreen() {
     }
 
     for (const alert of customAlerts) {
-      if (isAfterCalendarDay(alert.date, expiryDate)) {
+      if (alert.enabled && isAfterCalendarDay(alert.date, expiryDate)) {
         Alert.alert(
           "Invalid alert",
           "A custom alert cannot be after the expiry date."
@@ -221,8 +224,9 @@ export default function AddReminderScreen() {
 
     setSaving(true);
 
-    const reminderId = Date.now().toString();
+    const reminderId = Crypto.randomUUID();
     const scheduledNotificationIds: string[] = [];
+    let notificationsUnavailable = 0;
 
     try {
       const alertsToSave: ReminderAlert[] = [];
@@ -261,15 +265,23 @@ export default function AddReminderScreen() {
         let notificationId: string | undefined;
 
         if (alert.enabled) {
-          notificationId =
-            (await scheduleReminderAlertNotification(
+          try {
+            notificationId = await scheduleReminderAlertNotification(
               name.trim(),
               new Date(alert.scheduledDate),
               reminderId
-            )) ?? undefined;
+            ) ?? undefined;
+          } catch (error) {
+            console.error(
+              `Failed to schedule alert "${alert.id}" for reminder "${reminderId}":`,
+              error
+            );
+          }
 
           if (notificationId) {
             scheduledNotificationIds.push(notificationId);
+          } else {
+            notificationsUnavailable += 1;
           }
         }
 
@@ -297,7 +309,11 @@ export default function AddReminderScreen() {
 
       Alert.alert(
         "Reminder Added",
-        `${name} has been added successfully.`,
+        `${name} has been added successfully.${
+          notificationsUnavailable > 0
+            ? ` ${notificationsUnavailable} alert(s) could not be scheduled. Check notification permission and settings.`
+            : ""
+        }`,
         [
           {
             text: "OK",
@@ -306,13 +322,18 @@ export default function AddReminderScreen() {
         ]
       );
     } catch (error) {
-      await cancelReminderNotifications(scheduledNotificationIds);
+      const failedCancellations =
+        await cancelReminderNotifications(scheduledNotificationIds);
 
       console.error("Failed to save reminder:", error);
 
       Alert.alert(
         "Error",
-        "Unable to save the reminder. Please try again."
+        `Unable to save the reminder. Please try again.${
+          failedCancellations.length > 0
+            ? " Some scheduled notifications could not be canceled."
+            : ""
+        }`
       );
 
       setSaving(false);

@@ -6,6 +6,7 @@ import {
   isValidReminder,
   parseStoredReminders,
   parseBackupJson,
+  parseStoredAlertDate,
   isAfterCalendarDay,
   selectNewReminders,
   restoreNewReminders,
@@ -111,6 +112,21 @@ test("validates optional reminder alerts", () => {
   }
 });
 
+test("parses stored alert dates from both current and legacy formats", () => {
+  const legacyDate = parseStoredAlertDate("05/01/2030 09:30");
+
+  assert.ok(legacyDate);
+  assert.equal(legacyDate.getFullYear(), 2030);
+  assert.equal(legacyDate.getMonth(), 0);
+  assert.equal(legacyDate.getDate(), 5);
+  assert.equal(legacyDate.getHours(), 9);
+  assert.equal(legacyDate.getMinutes(), 30);
+  assert.equal(
+    parseStoredAlertDate("31/02/2030 09:30"),
+    undefined
+  );
+});
+
 test("preserves valid legacy reminders scheduled after their expiry date", () => {
   const parsed = parseBackupJson(
     JSON.stringify(
@@ -168,7 +184,7 @@ test("rejects duplicate IDs, unsupported versions, and invalid JSON", () => {
   assert.throws(
     () =>
       parseBackupJson(
-        JSON.stringify({ ...createBackup(), version: 2 })
+        JSON.stringify({ ...createBackup(), version: 3 })
       ),
     /valid ExpiryBox backup/
   );
@@ -230,6 +246,43 @@ test("restore reschedules notifications and keeps existing IDs unchanged", async
   assert.equal(existingReminders[0].notificationId, "current-id");
 });
 
+test("restore accepts and schedules legacy-formatted alert dates", async () => {
+  let scheduledDate;
+  const legacyReminder = {
+    ...futureReminder,
+    id: "legacy-alert",
+    reminderDate: undefined,
+    alerts: [{
+      id: "legacy-alert-1",
+      reminderId: "legacy-alert",
+      type: "custom",
+      scheduledDate: "05/01/2030 09:30",
+      enabled: true,
+    }],
+  };
+
+  const summary = await restoreNewReminders(
+    [legacyReminder],
+    [],
+    {
+      now: () => new Date(2030, 0, 1, 8).getTime(),
+      requestPermission: async () => true,
+      schedule: async (_name, date) => {
+        scheduledDate = date;
+        return "legacy-notification";
+      },
+      cancel: async () => {},
+      merge: async (reminders) => ({ imported: reminders, skipped: 0 }),
+    }
+  );
+
+  assert.equal(summary.notificationsScheduled, 1);
+  assert.ok(scheduledDate instanceof Date);
+  assert.equal(scheduledDate.getDate(), 5);
+  assert.equal(scheduledDate.getHours(), 9);
+  assert.equal(scheduledDate.getMinutes(), 30);
+});
+
 test("restore imports data when notification permission is denied", async () => {
   let scheduleCalls = 0;
   let mergedNotificationId;
@@ -257,42 +310,58 @@ test("restore imports data when notification permission is denied", async () => 
   assert.equal(summary.notificationsUnavailable, 1);
 });
 
-test("restore rolls back scheduled notifications when scheduling fails", async () => {
+test("restore reports alerts that could not be scheduled", async () => {
+  const summary = await restoreNewReminders(
+    [{ ...futureReminder, id: "new" }],
+    [],
+    {
+      now: () => new Date(2030, 0, 1, 8).getTime(),
+      requestPermission: async () => true,
+      schedule: async () => null,
+      cancel: async () => {},
+      merge: async (reminders) => ({ imported: reminders, skipped: 0 }),
+    }
+  );
+
+  assert.equal(summary.imported, 1);
+  assert.equal(summary.notificationsScheduled, 0);
+  assert.equal(summary.notificationsUnavailable, 1);
+});
+
+test("restore imports reminders when notification scheduling reaches a limit", async () => {
   const cancelled = [];
   let mergeCalled = false;
   let scheduleCalls = 0;
 
-  await assert.rejects(
-    restoreNewReminders(
-      [
-        { ...futureReminder, id: "first" },
-        { ...futureReminder, id: "second" },
-      ],
-      [],
-      {
-        now: () => new Date(2030, 0, 1, 8).getTime(),
-        requestPermission: async () => true,
-        schedule: async () => {
-          scheduleCalls += 1;
-          if (scheduleCalls === 1) {
-            return "first-notification";
-          }
-          throw new Error("schedule failed");
-        },
-        cancel: async (notificationId) => {
-          cancelled.push(notificationId);
-        },
-        merge: async (reminders) => {
-          mergeCalled = true;
-          return { imported: reminders, skipped: 0 };
-        },
-      }
-    ),
-    /schedule failed/
+  const summary = await restoreNewReminders(
+    [
+      { ...futureReminder, id: "first" },
+      { ...futureReminder, id: "second" },
+    ],
+    [],
+    {
+      now: () => new Date(2030, 0, 1, 8).getTime(),
+      requestPermission: async () => true,
+      schedule: async () => {
+        scheduleCalls += 1;
+        if (scheduleCalls === 1) return "first-notification";
+        throw new Error("schedule limit reached");
+      },
+      cancel: async (notificationId) => {
+        cancelled.push(notificationId);
+      },
+      merge: async (reminders) => {
+        mergeCalled = true;
+        return { imported: reminders, skipped: 0 };
+      },
+    }
   );
 
-  assert.deepEqual(cancelled, ["first-notification"]);
-  assert.equal(mergeCalled, false);
+  assert.deepEqual(cancelled, []);
+  assert.equal(mergeCalled, true);
+  assert.equal(summary.imported, 2);
+  assert.equal(summary.notificationsScheduled, 1);
+  assert.equal(summary.notificationsUnavailable, 1);
 });
 
 test("restore rolls back notifications when the storage merge fails", async () => {
@@ -318,4 +387,25 @@ test("restore rolls back notifications when the storage merge fails", async () =
   );
 
   assert.deepEqual(cancelled, ["scheduled-notification"]);
+});
+
+test("restore reports when rollback cannot cancel a scheduled notification", async () => {
+  await assert.rejects(
+    restoreNewReminders(
+      [{ ...futureReminder, id: "new" }],
+      [],
+      {
+        now: () => new Date(2030, 0, 1, 8).getTime(),
+        requestPermission: async () => true,
+        schedule: async () => "scheduled-notification",
+        cancel: async () => {
+          throw new Error("cancel failed");
+        },
+        merge: async () => {
+          throw new Error("storage unavailable");
+        },
+      }
+    ),
+    /storage unavailable.*scheduled notification\(s\) could not be canceled/
+  );
 });

@@ -118,11 +118,14 @@ export async function cancelScheduledReminderNotifications(): Promise<void> {
   );
 }
 
-export async function rescheduleEnabledReminderNotifications(): Promise<number> {
+export async function rescheduleEnabledReminderNotifications(): Promise<{
+  scheduled: number;
+  unavailable: number;
+}> {
   const preferences = await getAppPreferences();
 
   if (!preferences.notificationsEnabled) {
-    return 0;
+    return { scheduled: 0, unavailable: 0 };
   }
 
   const permissionGranted = await requestNotificationPermission();
@@ -135,6 +138,7 @@ export async function rescheduleEnabledReminderNotifications(): Promise<number> 
   await clearReminderNotificationIds();
 
   const newlyScheduledIds: string[] = [];
+  let notificationsUnavailable = 0;
 
   try {
     const reminders = await getReminders();
@@ -154,14 +158,24 @@ export async function rescheduleEnabledReminderNotifications(): Promise<number> 
           Number.isFinite(alertDate.getTime()) &&
           alertDate.getTime() > Date.now()
         ) {
-          notificationId =
-            (await scheduleReminderAlertNotification(
+          try {
+            notificationId = await scheduleReminderAlertNotification(
               reminder.name,
               alertDate,
               reminder.id
-            )) ?? undefined;
+            ) ?? undefined;
+          } catch (error) {
+            console.error(
+              `Failed to schedule alert "${alert.id}" for reminder "${reminder.id}":`,
+              error
+            );
+          }
 
-          if (notificationId) newlyScheduledIds.push(notificationId);
+          if (!notificationId) {
+            notificationsUnavailable += 1;
+          } else {
+            newlyScheduledIds.push(notificationId);
+          }
         }
 
         updatedAlerts.push({ ...alert, notificationId });
@@ -183,17 +197,33 @@ export async function rescheduleEnabledReminderNotifications(): Promise<number> 
       });
     }
   } catch (error) {
+    let cleanupIncomplete = false;
+
     try {
-      await cancelReminderNotifications(newlyScheduledIds);
+      const failedCancellations =
+        await cancelReminderNotifications(newlyScheduledIds);
+      cleanupIncomplete = failedCancellations.length > 0;
       await clearReminderNotificationIds();
     } catch (cleanupError) {
       console.error("Notification reschedule cleanup failed:", cleanupError);
+      cleanupIncomplete = true;
+    }
+
+    if (cleanupIncomplete) {
+      const message =
+        error instanceof Error ? error.message : "Notification rescheduling failed.";
+      throw new Error(
+        `${message} Cleanup of scheduled notifications was incomplete.`
+      );
     }
 
     throw error;
   }
 
-  return newlyScheduledIds.length;
+  return {
+    scheduled: newlyScheduledIds.length,
+    unavailable: notificationsUnavailable,
+  };
 }
 
 function formatReminderDateTime(date: Date): string {
@@ -242,18 +272,22 @@ export async function cancelReminderNotification(
  */
 export async function cancelReminderNotifications(
   notificationIds: (string | null | undefined)[]
-) {
+): Promise<string[]> {
   const uniqueIds = [...new Set(notificationIds.filter(
     (id): id is string => Boolean(id)
   ))];
 
-  await Promise.all(
+  const failedIds = await Promise.all(
     uniqueIds.map(async (id) => {
       try {
         await cancelScheduledNotificationAsync(id);
+        return null;
       } catch (error) {
         console.warn(`Could not cancel notification ${id}:`, error);
+        return id;
       }
     })
   );
+
+  return failedIds.filter((id): id is string => id !== null);
 }

@@ -26,8 +26,12 @@ export default function LockScreen() {
   const [available, setAvailable] = useState(false);
 
   useEffect(() => {
+    let active = true;
+
     getBiometricStatus()
       .then((status) => {
+        if (!active) return;
+
         setAvailable(status.ready);
 
         if (!status.ready) {
@@ -36,9 +40,15 @@ export default function LockScreen() {
           );
         }
       })
-      .catch(() => {
+      .catch((error) => {
+        if (!active) return;
+        console.error("Unable to check biometric availability:", error);
         setMessage("Unable to check biometric availability.");
       });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   async function handleUnlock() {

@@ -106,6 +106,12 @@ function getCategoryIcon(category: string) {
   return icons[category] ?? "📦";
 }
 
+type ReminderListFilter = "all" | "soon" | "expired";
+
+function getInitialFilter(value?: string): ReminderListFilter {
+  return value === "soon" || value === "expired" ? value : "all";
+}
+
 export default function AllRemindersScreen() {
   const { filter: initialFilter } = useLocalSearchParams<{
     filter?: string;
@@ -114,46 +120,63 @@ export default function AllRemindersScreen() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<
-    "all" | "soon" | "expired"
-  >(() =>
-    initialFilter === "soon" || initialFilter === "expired"
-      ? initialFilter
-      : "all"
+  const [filterState, setFilterState] = useState(() => ({
+    source: initialFilter,
+    value: getInitialFilter(initialFilter),
+  }));
+  const filter =
+    filterState.source === initialFilter
+      ? filterState.value
+      : getInitialFilter(initialFilter);
+
+  const updateFilter = (value: ReminderListFilter) => {
+    setFilterState({ source: initialFilter, value });
+  };
+
+  const loadReminders = useCallback(
+    async (isActive: () => boolean = () => true) => {
+      if (isActive()) {
+        setLoading(true);
+        setLoadError(false);
+      }
+
+      try {
+        const data = await getReminders();
+
+        if (!isActive()) return;
+
+        const sorted = [...data].sort((a, b) => {
+          const [dayA, monthA, yearA] =
+            a.expiryDate.split("/").map(Number);
+
+          const [dayB, monthB, yearB] =
+            b.expiryDate.split("/").map(Number);
+
+          const dateA = new Date(yearA, monthA - 1, dayA);
+          const dateB = new Date(yearB, monthB - 1, dayB);
+
+          return dateA.getTime() - dateB.getTime();
+        });
+
+        setReminders(sorted);
+      } catch (error) {
+        console.error("Failed to load reminders:", error);
+        if (isActive()) setLoadError(true);
+      } finally {
+        if (isActive()) setLoading(false);
+      }
+    },
+    []
   );
-
-  const loadReminders = useCallback(async () => {
-    try {
-      setLoading(true);
-      setLoadError(false);
-
-      const data = await getReminders();
-
-      const sorted = [...data].sort((a, b) => {
-        const [dayA, monthA, yearA] =
-          a.expiryDate.split("/").map(Number);
-
-        const [dayB, monthB, yearB] =
-          b.expiryDate.split("/").map(Number);
-
-        const dateA = new Date(yearA, monthA - 1, dayA);
-        const dateB = new Date(yearB, monthB - 1, dayB);
-
-        return dateA.getTime() - dateB.getTime();
-      });
-
-      setReminders(sorted);
-    } catch (error) {
-      console.error("Failed to load reminders:", error);
-      setLoadError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
 
   useFocusEffect(
     useCallback(() => {
-      void loadReminders();
+      let active = true;
+      void loadReminders(() => active);
+
+      return () => {
+        active = false;
+      };
     }, [loadReminders])
   );
 
@@ -224,7 +247,7 @@ export default function AllRemindersScreen() {
             styles.filterButton,
             filter === "all" && styles.activeFilter,
           ]}
-          onPress={() => setFilter("all")}
+          onPress={() => updateFilter("all")}
         >
           <Text
             style={[
@@ -241,7 +264,7 @@ export default function AllRemindersScreen() {
             styles.filterButton,
             filter === "soon" && styles.activeFilter,
           ]}
-          onPress={() => setFilter("soon")}
+          onPress={() => updateFilter("soon")}
         >
           <Text
             style={[
@@ -258,7 +281,7 @@ export default function AllRemindersScreen() {
             styles.filterButton,
             filter === "expired" && styles.activeFilter,
           ]}
-          onPress={() => setFilter("expired")}
+          onPress={() => updateFilter("expired")}
         >
           <Text
             style={[

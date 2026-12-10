@@ -365,7 +365,15 @@ export default function ReminderDetailsScreen() {
                         notificationIds.push(reminder.notificationId);
                       }
 
-                      await cancelReminderNotifications(notificationIds);
+                      const failedCancellations =
+                        await cancelReminderNotifications(notificationIds);
+
+                      if (failedCancellations.length > 0) {
+                        throw new Error(
+                          "Some notifications could not be canceled. The reminder was not deleted; please try again."
+                        );
+                      }
+
                       await deleteReminder(reminder.id);
 
                       Alert.alert(
@@ -374,7 +382,7 @@ export default function ReminderDetailsScreen() {
                         [
                           {
                             text: "OK",
-                            onPress: () => router.back(),
+                            onPress: () => router.replace("/"),
                           },
                         ]
                       );
@@ -387,7 +395,9 @@ export default function ReminderDetailsScreen() {
 
                       Alert.alert(
                         "Error",
-                        "Unable to delete the reminder."
+                        error instanceof Error
+                          ? error.message
+                          : "Unable to delete the reminder."
                       );
                     }
                   },

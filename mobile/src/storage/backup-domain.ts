@@ -79,6 +79,54 @@ export function isAfterCalendarDay(date: Date, calendarDay: Date): boolean {
   return dateDay > comparisonDay;
 }
 
+function isValidReminderAlerts(
+  reminderId: string,
+  value: unknown
+): value is ReminderAlert[] {
+  if (!Array.isArray(value)) {
+    return false;
+  }
+
+  const ids = new Set<string>();
+
+  for (const alert of value) {
+    if (
+      !isRecord(alert) ||
+      typeof alert.id !== "string" ||
+      !alert.id.trim() ||
+      alert.reminderId !== reminderId ||
+      (alert.type !== "preset" && alert.type !== "custom") ||
+      typeof alert.scheduledDate !== "string" ||
+      !parseStoredAlertDate(alert.scheduledDate) ||
+      typeof alert.enabled !== "boolean" ||
+      ids.has(alert.id)
+    ) {
+      return false;
+    }
+
+    if (
+      alert.type === "preset" &&
+      (typeof alert.offsetDays !== "number" ||
+        !Number.isInteger(alert.offsetDays) ||
+        alert.offsetDays <= 0)
+    ) {
+      return false;
+    }
+
+    if (
+      alert.notificationId !== undefined &&
+      (typeof alert.notificationId !== "string" ||
+        !alert.notificationId.trim())
+    ) {
+      return false;
+    }
+
+    ids.add(alert.id);
+  }
+
+  return true;
+}
+
 export function parseReminderDateTime(value: string): Date | undefined {
   const match = REMINDER_DATE_PATTERN.exec(value);
 
@@ -105,6 +153,19 @@ export function parseReminderDateTime(value: string): Date | undefined {
   }
 
   return new Date(year, month - 1, day, hour, minute, 0, 0);
+}
+
+export function parseStoredAlertDate(value: string): Date | undefined {
+  if (REMINDER_DATE_PATTERN.test(value)) {
+    return parseReminderDateTime(value);
+  }
+
+  if (EXPIRY_DATE_PATTERN.test(value)) {
+    return parseReminderDateTime(`${value} 09:00`);
+  }
+
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date : undefined;
 }
 
 export function isValidReminder(value: unknown): value is Reminder {
@@ -135,6 +196,13 @@ export function isValidReminder(value: unknown): value is Reminder {
     ) {
       return false;
     }
+  }
+
+  if (
+    value.alerts !== undefined &&
+    !isValidReminderAlerts(value.id, value.alerts)
+  ) {
+    return false;
   }
 
   return (
@@ -353,9 +421,9 @@ export async function restoreNewReminders(
             continue;
           }
 
-          const date = new Date(alert.scheduledDate);
+          const date = parseStoredAlertDate(alert.scheduledDate);
 
-          if (!Number.isFinite(date.getTime())) {
+          if (!date) {
             throw new Error(
               `Reminder "${reminder.name}" has an invalid alert date.`
             );
@@ -398,11 +466,22 @@ export async function restoreNewReminders(
       notificationsUnavailable = notificationTargets.length;
     } else {
       for (const target of notificationTargets) {
-        const notificationId = await dependencies.schedule(
+      let notificationId: string | null;
+
+      try {
+        notificationId = await dependencies.schedule(
           target.reminder.name,
           target.date,
           target.reminder.id
         );
+      } catch (error) {
+        console.error(
+          `Failed to schedule a restored alert for "${target.reminder.id}":`,
+          error
+        );
+        notificationsUnavailable += 1;
+        continue;
+      }
 
         if (!notificationId) {
           notificationsUnavailable += 1;
@@ -466,6 +545,12 @@ export async function restoreNewReminders(
     if (cleanupFailures > 0) {
       console.error(
         `Restore rollback could not cancel ${cleanupFailures} notification(s).`
+      );
+
+      const message =
+        error instanceof Error ? error.message : "Backup restore failed.";
+      throw new Error(
+        `${message} ${cleanupFailures} scheduled notification(s) could not be canceled.`
       );
     }
 

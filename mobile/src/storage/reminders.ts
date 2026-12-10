@@ -2,6 +2,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   isValidReminder,
+  parseReminderDateTime,
+  parseStoredAlertDate,
   parseStoredReminders,
 } from "./backup-domain";
 import { getDatabase } from "./database";
@@ -28,6 +30,9 @@ export type Reminder = {
 
 const LEGACY_STORAGE_KEY = "@expirybox_reminders";
 const MIGRATION_KEY = "async_storage_migration_v1";
+const REMINDER_DATE_FORMAT_MIGRATION_KEY = "reminder_date_format_v1";
+const REMINDER_ALERT_DATE_FORMAT_MIGRATION_KEY =
+  "reminder_alert_date_format_v1";
 
 let storageQueue: Promise<void> = Promise.resolve();
 
@@ -66,6 +71,37 @@ function getReminderAlerts(reminder: Reminder): ReminderAlert[] {
   return [];
 }
 
+function formatReminderDateTime(date: Date): string {
+  const day = String(date.getDate()).padStart(2, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const year = date.getFullYear();
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+
+  return `${day}/${month}/${year} ${hours}:${minutes}`;
+}
+
+function getLegacyReminderFields(alerts: ReminderAlert[]): {
+  reminderDate: string | null;
+  notificationId: string | null;
+} {
+  const firstEnabledAlert = alerts.find((alert) => alert.enabled);
+  if (!firstEnabledAlert) {
+    return { reminderDate: null, notificationId: null };
+  }
+
+  const date = parseStoredAlertDate(firstEnabledAlert.scheduledDate);
+
+  if (!date) {
+    throw new Error("Reminder alert data is invalid.");
+  }
+
+  return {
+    reminderDate: formatReminderDateTime(date),
+    notificationId: firstEnabledAlert.notificationId ?? null,
+  };
+}
+
 function validateAlerts(
   reminderId: string,
   alerts: ReminderAlert[]
@@ -74,22 +110,35 @@ function validateAlerts(
 
   for (const alert of alerts) {
     if (
-      !alert.id ||
+      typeof alert.id !== "string" ||
+      !alert.id.trim() ||
       alert.reminderId !== reminderId ||
       !["preset", "custom"].includes(alert.type) ||
-      !alert.scheduledDate ||
+      typeof alert.scheduledDate !== "string" ||
       typeof alert.enabled !== "boolean" ||
       ids.has(alert.id)
     ) {
       throw new Error("Reminder alert data is invalid.");
     }
 
+    if (!parseStoredAlertDate(alert.scheduledDate)) {
+      throw new Error("Reminder alert date is invalid.");
+    }
+
     if (
       alert.type === "preset" &&
       (!Number.isInteger(alert.offsetDays) ||
-        (alert.offsetDays ?? 0) < 0)
+        (alert.offsetDays ?? 0) <= 0)
     ) {
       throw new Error("Preset alert offset is invalid.");
+    }
+
+    if (
+      alert.notificationId !== undefined &&
+      (typeof alert.notificationId !== "string" ||
+        !alert.notificationId.trim())
+    ) {
+      throw new Error("Reminder notification ID is invalid.");
     }
 
     ids.add(alert.id);
@@ -209,70 +258,195 @@ async function migrateLegacyStorage(
   // Original AsyncStorage data is deliberately retained.
 }
 
+async function migrateReminderDateFormat(
+  db: Awaited<ReturnType<typeof getDatabase>>
+): Promise<void> {
+  const migration = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM app_metadata WHERE key = ?",
+    REMINDER_DATE_FORMAT_MIGRATION_KEY
+  );
+
+  if (migration?.value === "complete") return;
+
+  await db.withTransactionAsync(async () => {
+    const reminders = await db.getAllAsync<{
+      id: string;
+      reminderDate: string | null;
+    }>("SELECT id, reminderDate FROM reminders WHERE reminderDate IS NOT NULL");
+
+    for (const reminder of reminders) {
+      const { reminderDate } = reminder;
+      if (!reminderDate || parseReminderDateTime(reminderDate)) continue;
+
+      const dateOnlyMatch = /^\d{2}\/\d{2}\/\d{4}$/.test(reminderDate);
+      const date = dateOnlyMatch
+        ? parseReminderDateTime(`${reminderDate} 09:00`)
+        : new Date(reminderDate);
+
+      if (!date || !Number.isFinite(date.getTime())) {
+        throw new Error(
+          `Stored reminder "${reminder.id}" has an invalid alert date.`
+        );
+      }
+
+      await db.runAsync(
+        "UPDATE reminders SET reminderDate = ? WHERE id = ?",
+        formatReminderDateTime(date),
+        reminder.id
+      );
+    }
+
+    await db.runAsync(
+      `INSERT OR REPLACE INTO app_metadata (key, value)
+       VALUES (?, ?)`,
+      REMINDER_DATE_FORMAT_MIGRATION_KEY,
+      "complete"
+    );
+  });
+}
+
+async function migrateReminderAlertDateFormat(
+  db: Awaited<ReturnType<typeof getDatabase>>
+): Promise<void> {
+  const migration = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM app_metadata WHERE key = ?",
+    REMINDER_ALERT_DATE_FORMAT_MIGRATION_KEY
+  );
+
+  if (migration?.value === "complete") return;
+
+  await db.withTransactionAsync(async () => {
+    const alerts = await db.getAllAsync<{
+      id: string;
+      scheduledDate: string;
+    }>("SELECT id, scheduledDate FROM reminder_alerts");
+
+    for (const alert of alerts) {
+      const date = parseStoredAlertDate(alert.scheduledDate);
+
+      if (!date) {
+        throw new Error(
+          `Stored alert "${alert.id}" has an invalid scheduled date.`
+        );
+      }
+
+      const normalizedDate = date.toISOString();
+
+      if (normalizedDate !== alert.scheduledDate) {
+        await db.runAsync(
+          "UPDATE reminder_alerts SET scheduledDate = ? WHERE id = ?",
+          normalizedDate,
+          alert.id
+        );
+      }
+    }
+
+    await db.runAsync(
+      `INSERT OR REPLACE INTO app_metadata (key, value)
+       VALUES (?, ?)`,
+      REMINDER_ALERT_DATE_FORMAT_MIGRATION_KEY,
+      "complete"
+    );
+  });
+}
+
 async function readyDatabase() {
   const db = await getDatabase();
   await migrateLegacyStorage(db);
+  await migrateReminderDateFormat(db);
+  await migrateReminderAlertDateFormat(db);
   return db;
+}
+
+type StoredReminder = {
+  id: string;
+  name: string;
+  category: string;
+  expiryDate: string;
+  reminderDate: string | null;
+  notificationId: string | null;
+};
+
+type StoredReminderAlert = {
+  id: string;
+  reminderId: string;
+  type: "preset" | "custom";
+  offsetDays: number | null;
+  scheduledDate: string;
+  notificationId: string | null;
+  enabled: number;
+};
+
+function mapStoredReminder(
+  reminder: StoredReminder,
+  alerts: StoredReminderAlert[]
+): Reminder {
+  const mappedReminder: Reminder = {
+    id: reminder.id,
+    name: reminder.name,
+    category: reminder.category,
+    expiryDate: reminder.expiryDate,
+    ...(reminder.reminderDate
+      ? { reminderDate: reminder.reminderDate }
+      : {}),
+    ...(reminder.notificationId
+      ? { notificationId: reminder.notificationId }
+      : {}),
+    alerts: alerts.map((alert) => ({
+      id: alert.id,
+      reminderId: alert.reminderId,
+      type: alert.type,
+      ...(alert.offsetDays !== null
+        ? { offsetDays: alert.offsetDays }
+        : {}),
+      scheduledDate: alert.scheduledDate,
+      ...(alert.notificationId
+        ? { notificationId: alert.notificationId }
+        : {}),
+      enabled: alert.enabled === 1,
+    })),
+  };
+
+  if (!isValidReminder(mappedReminder)) {
+    throw new Error(
+      `Stored reminder "${reminder.id}" contains invalid data. Restore a valid backup or contact support.`
+    );
+  }
+
+  return mappedReminder;
 }
 
 export async function getReminders(): Promise<Reminder[]> {
   return withStorageLock(async () => {
     const db = await readyDatabase();
 
-    const reminders = await db.getAllAsync<{
-      id: string;
-      name: string;
-      category: string;
-      expiryDate: string;
-      reminderDate: string | null;
-      notificationId: string | null;
-    }>(
+    const reminders = await db.getAllAsync<StoredReminder>(
       `SELECT id, name, category, expiryDate,
               reminderDate, notificationId
        FROM reminders`
     );
 
-    const alerts = await db.getAllAsync<{
-      id: string;
-      reminderId: string;
-      type: "preset" | "custom";
-      offsetDays: number | null;
-      scheduledDate: string;
-      notificationId: string | null;
-      enabled: number;
-    }>(
+    const alerts = await db.getAllAsync<StoredReminderAlert>(
       `SELECT id, reminderId, type, offsetDays,
               scheduledDate, notificationId, enabled
        FROM reminder_alerts`
     );
 
-    return reminders.map((reminder) => ({
-      id: reminder.id,
-      name: reminder.name,
-      category: reminder.category,
-      expiryDate: reminder.expiryDate,
-      ...(reminder.reminderDate
-        ? { reminderDate: reminder.reminderDate }
-        : {}),
-      ...(reminder.notificationId
-        ? { notificationId: reminder.notificationId }
-        : {}),
-      alerts: alerts
-        .filter((alert) => alert.reminderId === reminder.id)
-        .map((alert) => ({
-          id: alert.id,
-          reminderId: alert.reminderId,
-          type: alert.type,
-          ...(alert.offsetDays !== null
-            ? { offsetDays: alert.offsetDays }
-            : {}),
-          scheduledDate: alert.scheduledDate,
-          ...(alert.notificationId
-            ? { notificationId: alert.notificationId }
-            : {}),
-          enabled: alert.enabled === 1,
-        })),
-    }));
+    const alertsByReminderId = new Map<string, StoredReminderAlert[]>();
+
+    for (const alert of alerts) {
+      const reminderAlerts =
+        alertsByReminderId.get(alert.reminderId) ?? [];
+      reminderAlerts.push(alert);
+      alertsByReminderId.set(alert.reminderId, reminderAlerts);
+    }
+
+    return reminders.map((reminder) =>
+      mapStoredReminder(
+        reminder,
+        alertsByReminderId.get(reminder.id) ?? []
+      )
+    );
   });
 }
 
@@ -285,6 +459,7 @@ export async function saveReminder(
 
   const alerts = getReminderAlerts(reminder);
   validateAlerts(reminder.id, alerts);
+  const legacyFields = getLegacyReminderFields(alerts);
 
   return withStorageLock(async () => {
     const db = await readyDatabase();
@@ -298,8 +473,8 @@ export async function saveReminder(
         reminder.name,
         reminder.category,
         reminder.expiryDate,
-        alerts[0]?.scheduledDate ?? reminder.reminderDate ?? null,
-        alerts[0]?.notificationId ?? reminder.notificationId ?? null
+        legacyFields.reminderDate,
+        legacyFields.notificationId
       );
 
       await insertReminderAlerts(db, reminder.id, alerts);
@@ -310,8 +485,28 @@ export async function saveReminder(
 export async function getReminderById(
   id: string
 ): Promise<Reminder | undefined> {
-  const reminders = await getReminders();
-  return reminders.find((reminder) => reminder.id === id);
+  return withStorageLock(async () => {
+    const db = await readyDatabase();
+    const reminder = await db.getFirstAsync<StoredReminder>(
+      `SELECT id, name, category, expiryDate,
+              reminderDate, notificationId
+       FROM reminders
+       WHERE id = ?`,
+      id
+    );
+
+    if (!reminder) return undefined;
+
+    const alerts = await db.getAllAsync<StoredReminderAlert>(
+      `SELECT id, reminderId, type, offsetDays,
+              scheduledDate, notificationId, enabled
+       FROM reminder_alerts
+       WHERE reminderId = ?`,
+      id
+    );
+
+    return mapStoredReminder(reminder, alerts);
+  });
 }
 
 export async function deleteReminder(id: string): Promise<void> {
@@ -334,6 +529,7 @@ export async function updateReminder(
 
   const alerts = getReminderAlerts(updatedReminder);
   validateAlerts(updatedReminder.id, alerts);
+  const legacyFields = getLegacyReminderFields(alerts);
 
   return withStorageLock(async () => {
     const db = await readyDatabase();
@@ -347,8 +543,8 @@ export async function updateReminder(
         updatedReminder.name,
         updatedReminder.category,
         updatedReminder.expiryDate,
-        alerts[0]?.scheduledDate ?? updatedReminder.reminderDate ?? null,
-        alerts[0]?.notificationId ?? updatedReminder.notificationId ?? null,
+        legacyFields.reminderDate,
+        legacyFields.notificationId,
         updatedReminder.id
       );
 
@@ -387,16 +583,28 @@ export async function mergeReminders(
     throw new Error("Reminder data is invalid.");
   }
 
-  for (const reminder of incomingReminders) {
-    validateAlerts(reminder.id, getReminderAlerts(reminder));
+  const incomingIds = incomingReminders.map((reminder) => reminder.id);
+  if (new Set(incomingIds).size !== incomingIds.length) {
+    throw new Error("Reminder data contains duplicate IDs.");
   }
+
+  const validatedReminders = incomingReminders.map((reminder) => {
+    const alerts = getReminderAlerts(reminder);
+    validateAlerts(reminder.id, alerts);
+
+    return {
+      reminder,
+      alerts,
+      legacyFields: getLegacyReminderFields(alerts),
+    };
+  });
 
   return withStorageLock(async () => {
     const db = await readyDatabase();
     const imported: Reminder[] = [];
 
     await db.withTransactionAsync(async () => {
-      for (const reminder of incomingReminders) {
+      for (const { reminder, alerts, legacyFields } of validatedReminders) {
         const result = await db.runAsync(
           `INSERT OR IGNORE INTO reminders
            (id, name, category, expiryDate, reminderDate, notificationId)
@@ -405,17 +613,15 @@ export async function mergeReminders(
           reminder.name,
           reminder.category,
           reminder.expiryDate,
-          reminder.alerts?.[0]?.scheduledDate ??
-            reminder.reminderDate ?? null,
-          reminder.alerts?.[0]?.notificationId ??
-            reminder.notificationId ?? null
+          legacyFields.reminderDate,
+          legacyFields.notificationId
         );
 
         if (result.changes > 0) {
           await insertReminderAlerts(
             db,
             reminder.id,
-            getReminderAlerts(reminder)
+            alerts
           );
 
           imported.push(reminder);

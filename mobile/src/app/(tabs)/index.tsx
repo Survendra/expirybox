@@ -91,34 +91,47 @@ export default function HomeScreen() {
     "active" | "soon" | "expired"
   >("active");
 
-  const loadReminders = useCallback(async () => {
-    try {
-      setLoading(true);
-      setLoadError(false);
-      const data = await getReminders();
+  const loadReminders = useCallback(
+    async (isActive: () => boolean = () => true) => {
+      if (isActive()) {
+        setLoading(true);
+        setLoadError(false);
+      }
 
-      const sortedReminders = [...data].sort((a, b) => {
-        const [dayA, monthA, yearA] = a.expiryDate.split("/").map(Number);
-        const [dayB, monthB, yearB] = b.expiryDate.split("/").map(Number);
-        const dateA = new Date(yearA, monthA - 1, dayA);
-        const dateB = new Date(yearB, monthB - 1, dayB);
+      try {
+        const data = await getReminders();
 
-        return dateA.getTime() - dateB.getTime();
-      });
+        if (!isActive()) return;
 
-      setReminders(sortedReminders);
-      setFilter(getMostRelevantReminderFilter(sortedReminders));
-    } catch (error) {
-      console.error("Failed to load reminders:", error);
-      setLoadError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+        const sortedReminders = [...data].sort((a, b) => {
+          const [dayA, monthA, yearA] = a.expiryDate.split("/").map(Number);
+          const [dayB, monthB, yearB] = b.expiryDate.split("/").map(Number);
+          const dateA = new Date(yearA, monthA - 1, dayA);
+          const dateB = new Date(yearB, monthB - 1, dayB);
+
+          return dateA.getTime() - dateB.getTime();
+        });
+
+        setReminders(sortedReminders);
+        setFilter(getMostRelevantReminderFilter(sortedReminders));
+      } catch (error) {
+        console.error("Failed to load reminders:", error);
+        if (isActive()) setLoadError(true);
+      } finally {
+        if (isActive()) setLoading(false);
+      }
+    },
+    []
+  );
 
   useFocusEffect(
     useCallback(() => {
-      void loadReminders();
+      let active = true;
+      void loadReminders(() => active);
+
+      return () => {
+        active = false;
+      };
     }, [loadReminders])
   );
 

@@ -2,6 +2,7 @@ import {
   Platform,
   StyleSheet,
 } from "react-native";
+import * as Crypto from "expo-crypto";
 import { useEffect, useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -41,10 +42,37 @@ const categories = [
   { name: "Other", icon: "📦" },
 ];
 
+function parseDate(dateString: string): Date {
+  const [datePart, timePart] = dateString.split(" ");
+
+  const [day, month, year] = datePart
+    .split("/")
+    .map(Number);
+
+  if (timePart) {
+    const [hours, minutes] = timePart
+      .split(":")
+      .map(Number);
+
+    return new Date(
+      year,
+      month - 1,
+      day,
+      hours,
+      minutes
+    );
+  }
+
+  return new Date(year, month - 1, day);
+}
+
 export default function EditReminderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
 
   const [reminder, setReminder] = useState<Reminder | undefined>();
+  const [loadedReminderId, setLoadedReminderId] = useState<string>();
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
@@ -64,65 +92,56 @@ export default function EditReminderScreen() {
     return date;
   });
 
+  const goBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/");
+    }
+  };
+
   useEffect(() => {
+    let active = true;
+
     const loadReminder = async () => {
       if (!id) return;
 
+      setLoadError(false);
+
       try {
         const data = await getReminderById(id);
+        if (!active) return;
 
         if (!data) {
           Alert.alert("Error", "Reminder not found.", [
             {
               text: "OK",
-              onPress: () => router.back(),
+              onPress: () => router.replace("/"),
             },
           ]);
           return;
         }
 
         setReminder(data);
+        setLoadedReminderId(id);
         setName(data.name);
         setCategory(data.category);
 
         setExpiryDate(parseDate(data.expiryDate));
         setAlerts(data.alerts ?? []);
       } catch (error) {
+        if (!active) return;
         console.error("Failed to load reminder:", error);
-
-        Alert.alert(
-          "Error",
-          "Unable to load the reminder."
-        );
+        setLoadError(true);
       }
     };
 
     void loadReminder();
-  }, [id]);
 
-  function parseDate(dateString: string): Date {
-    const [datePart, timePart] = dateString.split(" ");
-
-    const [day, month, year] = datePart
-      .split("/")
-      .map(Number);
-
-    if (timePart) {
-      const [hours, minutes] = timePart
-        .split(":")
-        .map(Number);
-
-      return new Date(
-        year,
-        month - 1,
-        day,
-        hours,
-        minutes
-      );
-    }
-
-    return new Date(year, month - 1, day);
-  }
+    return () => {
+      active = false;
+    };
+  }, [id, loadAttempt]);
 
   function formatDate(date: Date | null): string {
     if (!date) return "";
@@ -210,6 +229,7 @@ export default function EditReminderScreen() {
     setSaving(true);
 
     const newNotificationIds: string[] = [];
+    let notificationsUnavailable = 0;
     const oldNotificationIds = (reminder.alerts ?? [])
       .map((alert) => alert.notificationId)
       .filter((value): value is string => Boolean(value));
@@ -221,15 +241,23 @@ export default function EditReminderScreen() {
         let notificationId: string | undefined;
 
         if (alert.enabled) {
-          notificationId =
-            (await scheduleReminderAlertNotification(
+          try {
+            notificationId = await scheduleReminderAlertNotification(
               trimmedName,
               new Date(alert.scheduledDate),
               reminder.id
-            )) ?? undefined;
+            ) ?? undefined;
+          } catch (error) {
+            console.error(
+              `Failed to schedule alert "${alert.id}" for reminder "${reminder.id}":`,
+              error
+            );
+          }
 
           if (notificationId) {
             newNotificationIds.push(notificationId);
+          } else {
+            notificationsUnavailable += 1;
           }
         }
 
@@ -259,30 +287,82 @@ export default function EditReminderScreen() {
       setAlerts(finalAlerts);
 
       // Cancel old notifications only after the database update succeeds.
-      await cancelReminderNotifications(oldNotificationIds);
+      const failedCancellations =
+        await cancelReminderNotifications(oldNotificationIds);
+      const warnings: string[] = [];
 
-      Alert.alert("Updated", "Reminder updated successfully.", [
-        {
-          text: "OK",
-          onPress: () => router.back(),
-        },
-      ]);
+      if (notificationsUnavailable > 0) {
+        warnings.push(
+          `${notificationsUnavailable} alert(s) could not be scheduled. Check notification permission and settings.`
+        );
+      }
+
+      if (failedCancellations.length > 0) {
+        warnings.push(
+          "Some previous notifications could not be canceled and may still fire."
+        );
+      }
+
+      Alert.alert(
+        "Updated",
+        ["Reminder updated successfully.", ...warnings].join("\n"),
+        [
+          {
+            text: "OK",
+            onPress: goBack,
+          },
+        ]
+      );
     } catch (error) {
       console.error("Failed to update reminder:", error);
 
       // Keep the old notifications active if the update fails.
-      await cancelReminderNotifications(newNotificationIds);
+      const failedCancellations =
+        await cancelReminderNotifications(newNotificationIds);
 
       Alert.alert(
         "Error",
-        "Unable to update the reminder. Please try again."
+        `Unable to update the reminder. Please try again.${
+          failedCancellations.length > 0
+            ? " Some new notifications could not be canceled."
+            : ""
+        }`
       );
     } finally {
       setSaving(false);
     }
   };
 
-  if (!reminder) {
+  if (!id) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.title}>Reminder not found</Text>
+        <Text style={styles.subtitle}>No reminder ID was provided.</Text>
+        <Pressable onPress={() => router.replace("/")}>
+          <Text style={styles.back}>Go to reminders</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  if (!reminder || loadedReminderId !== id) {
+    if (loadError) {
+      return (
+        <View style={styles.center}>
+          <Text style={styles.title}>Unable to load reminder</Text>
+          <Text style={styles.subtitle}>
+            Check your storage and try again.
+          </Text>
+          <Pressable onPress={() => setLoadAttempt((attempt) => attempt + 1)}>
+            <Text style={styles.back}>Retry</Text>
+          </Pressable>
+          <Pressable onPress={goBack}>
+            <Text style={styles.back}>Go to reminders</Text>
+          </Pressable>
+        </View>
+      );
+    }
+
     return (
       <View style={styles.center}>
         <Text>Loading...</Text>
@@ -293,7 +373,7 @@ export default function EditReminderScreen() {
   return (
     <ScrollView style={styles.container}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()}>
+        <Pressable onPress={goBack}>
           <Text style={styles.back}>‹</Text>
         </Pressable>
 
@@ -638,7 +718,7 @@ export default function EditReminderScreen() {
               setAlerts((previous) => [
                 ...previous,
                 {
-                  id: `custom-${Date.now()}-${Math.random()}`,
+                  id: `custom-${Crypto.randomUUID()}`,
                   reminderId: reminder!.id,
                   type: "custom",
                   scheduledDate: updatedDate.toISOString(),

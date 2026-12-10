@@ -1,7 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppState,
   DeviceEventEmitter,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
   useColorScheme,
 } from 'react-native';
 
@@ -10,6 +15,8 @@ import {
   DefaultTheme,
   ThemeProvider,
   Stack,
+  router as imperativeRouter,
+  type ErrorBoundaryProps,
   useRouter,
   useRootNavigationState,
 } from 'expo-router';
@@ -21,7 +28,9 @@ import * as Notifications from 'expo-notifications';
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { AppPreferencesProvider } from '@/components/app-preferences-provider';
 
-SplashScreen.preventAutoHideAsync();
+if (Platform.OS !== 'web') {
+  SplashScreen.preventAutoHideAsync();
+}
 
 const BIOMETRIC_LOCK_KEY = 'expirybox_biometric_enabled';
 const BACKGROUND_LOCK_TIMEOUT = 30 * 1000;
@@ -40,7 +49,7 @@ export default function RootLayout() {
   const pendingReminderId = useRef<string | null>(null);
   const handledResponseIds = useRef(new Set<string>());
 
-  function openReminder(reminderId: string) {
+  const openReminder = useCallback((reminderId: string) => {
     if (biometricEnabled.current) {
       router.replace({
         pathname: '/lock',
@@ -52,7 +61,7 @@ export default function RootLayout() {
         params: { id: reminderId },
       });
     }
-  }
+  }, [router]);
 
   // Check saved biometric preference when navigation is ready.
   useEffect(() => {
@@ -61,6 +70,11 @@ export default function RootLayout() {
     }
 
     hasCheckedSecurity.current = true;
+
+    if (Platform.OS === 'web') {
+      securityReadyRef.current = true;
+      return;
+    }
 
     async function initializeSecurity() {
       try {
@@ -76,6 +90,8 @@ export default function RootLayout() {
         }
       } catch (error) {
         console.error('Unable to load biometric setting:', error);
+        biometricEnabled.current = true;
+        router.replace('/lock');
       } finally {
         securityReadyRef.current = true;
         setSecurityReady(true);
@@ -87,6 +103,8 @@ export default function RootLayout() {
 
   // Handle notification taps, including when the app was closed.
   useEffect(() => {
+    if (Platform.OS === 'web') return;
+
     async function handleNotificationResponse(
       response: Notifications.NotificationResponse | null
     ) {
@@ -134,7 +152,7 @@ export default function RootLayout() {
       });
 
     return () => subscription.remove();
-  }, []);
+  }, [openReminder]);
 
   // Process a notification tap received before security initialization finished.
   useEffect(() => {
@@ -146,10 +164,12 @@ export default function RootLayout() {
       pendingReminderId.current = null;
       openReminder(reminderId);
     }
-  }, [securityReady]);
+  }, [openReminder, securityReady]);
 
   // Listen for biometric setting changes from Settings.
   useEffect(() => {
+    if (Platform.OS === 'web') return;
+
     const subscription = DeviceEventEmitter.addListener(
       'biometric-setting-changed',
       (enabled: boolean) => {
@@ -166,6 +186,8 @@ export default function RootLayout() {
 
   // Lock after the app remains in the background for 30 seconds.
   useEffect(() => {
+    if (Platform.OS === 'web') return;
+
     const subscription = AppState.addEventListener(
       'change',
       (nextState) => {
@@ -200,7 +222,7 @@ export default function RootLayout() {
     return () => subscription.remove();
   }, [router]);
 
-  if (!securityReady) {
+  if (!securityReady && Platform.OS !== 'web') {
     return null;
   }
 
@@ -258,3 +280,73 @@ export default function RootLayout() {
     </AppPreferencesProvider>
   );
 }
+
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => {
+    console.error('Unhandled screen error:', error);
+  }, [error]);
+
+  return (
+    <View style={errorStyles.container}>
+      <Text style={errorStyles.title}>Something went wrong</Text>
+      <Text style={errorStyles.message}>
+        This screen could not be displayed. Try again or return to your reminders.
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => void retry()}
+        style={errorStyles.button}
+      >
+        <Text style={errorStyles.buttonText}>Try again</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => imperativeRouter.replace('/')}
+        style={errorStyles.secondaryButton}
+      >
+        <Text style={errorStyles.secondaryButtonText}>Go to reminders</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const errorStyles = StyleSheet.create({
+  container: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+    gap: 12,
+    backgroundColor: '#F7F8FA',
+  },
+  title: {
+    color: '#111111',
+    fontSize: 22,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  message: {
+    color: '#626675',
+    fontSize: 15,
+    lineHeight: 22,
+    textAlign: 'center',
+  },
+  button: {
+    marginTop: 8,
+    borderRadius: 10,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    backgroundColor: '#25105C',
+  },
+  buttonText: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+  },
+  secondaryButton: {
+    padding: 10,
+  },
+  secondaryButtonText: {
+    color: '#25105C',
+    fontWeight: '600',
+  },
+});
