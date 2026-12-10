@@ -2,6 +2,7 @@
 import {
   AndroidImportance,
   cancelScheduledNotificationAsync,
+  getAllScheduledNotificationsAsync,
   getPermissionsAsync,
   requestPermissionsAsync,
   scheduleNotificationAsync,
@@ -10,6 +11,13 @@ import {
   SchedulableTriggerInputTypes,
 } from "expo-notifications";
 import { Platform } from "react-native";
+import { getAppPreferences } from "./preferences";
+import {
+  clearReminderNotificationIds,
+  getReminders,
+  updateReminder,
+  type ReminderAlert,
+} from "./reminders";
 
 const REMINDER_CHANNEL_ID = "expirybox-reminders";
 
@@ -58,6 +66,12 @@ export async function scheduleReminderAlertNotification(
     return null;
   }
 
+  const preferences = await getAppPreferences();
+
+  if (!preferences.notificationsEnabled) {
+    return null;
+  }
+
   const hasPermission = await requestNotificationPermission();
 
   if (!hasPermission) {
@@ -66,8 +80,12 @@ export async function scheduleReminderAlertNotification(
 
   const notificationId = await scheduleNotificationAsync({
     content: {
-      title: "ExpiryBox Reminder 🔔",
-      body: `Your reminder "${name}" is coming up.`,
+      title: preferences.language === "hi"
+        ? "ExpiryBox रिमाइंडर 🔔"
+        : "ExpiryBox Reminder 🔔",
+      body: preferences.language === "hi"
+        ? `आपका रिमाइंडर "${name}" जल्द आने वाला है।`
+        : `Your reminder "${name}" is coming up.`,
       data: {
         reminderId,
       },
@@ -82,6 +100,110 @@ export async function scheduleReminderAlertNotification(
   });
 
   return notificationId;
+}
+
+export async function cancelScheduledReminderNotifications(): Promise<void> {
+  const scheduled = await getAllScheduledNotificationsAsync();
+  const reminderNotificationIds = scheduled
+    .filter((notification) => {
+      const reminderId = notification.content.data?.reminderId;
+      return typeof reminderId === "string" && reminderId.length > 0;
+    })
+    .map((notification) => notification.identifier);
+
+  await Promise.all(
+    reminderNotificationIds.map((id) =>
+      cancelScheduledNotificationAsync(id)
+    )
+  );
+}
+
+export async function rescheduleEnabledReminderNotifications(): Promise<number> {
+  const preferences = await getAppPreferences();
+
+  if (!preferences.notificationsEnabled) {
+    return 0;
+  }
+
+  const permissionGranted = await requestNotificationPermission();
+
+  if (!permissionGranted) {
+    throw new Error("Notification permission is required to schedule alerts.");
+  }
+
+  await cancelScheduledReminderNotifications();
+  await clearReminderNotificationIds();
+
+  const newlyScheduledIds: string[] = [];
+
+  try {
+    const reminders = await getReminders();
+
+    for (const reminder of reminders) {
+      const alerts = reminder.alerts ?? [];
+      if (alerts.length === 0) continue;
+
+      const updatedAlerts: ReminderAlert[] = [];
+
+      for (const alert of alerts) {
+        let notificationId: string | undefined;
+        const alertDate = new Date(alert.scheduledDate);
+
+        if (
+          alert.enabled &&
+          Number.isFinite(alertDate.getTime()) &&
+          alertDate.getTime() > Date.now()
+        ) {
+          notificationId =
+            (await scheduleReminderAlertNotification(
+              reminder.name,
+              alertDate,
+              reminder.id
+            )) ?? undefined;
+
+          if (notificationId) newlyScheduledIds.push(notificationId);
+        }
+
+        updatedAlerts.push({ ...alert, notificationId });
+      }
+
+      const firstScheduled = updatedAlerts.find(
+        (alert) => alert.enabled && alert.notificationId
+      );
+
+      await updateReminder({
+        ...reminder,
+        reminderDate: firstScheduled
+          ? formatReminderDateTime(
+              new Date(firstScheduled.scheduledDate)
+            )
+          : undefined,
+        notificationId: firstScheduled?.notificationId,
+        alerts: updatedAlerts,
+      });
+    }
+  } catch (error) {
+    try {
+      await cancelReminderNotifications(newlyScheduledIds);
+      await clearReminderNotificationIds();
+    } catch (cleanupError) {
+      console.error("Notification reschedule cleanup failed:", cleanupError);
+    }
+
+    throw error;
+  }
+
+  return newlyScheduledIds.length;
+}
+
+function formatReminderDateTime(date: Date): string {
+  const day = String(date.getDate()).padStart(2, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const year = date.getFullYear();
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+
+  return `${day}/${month}/${year} ${hours}:${minutes}`;
 }
 
 /**

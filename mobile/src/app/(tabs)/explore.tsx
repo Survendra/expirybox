@@ -1,12 +1,7 @@
 
 import { useEffect, useState } from "react";
 import {
-  Alert,
-  Pressable,
-  ScrollView,
   StyleSheet,
-  Text,
-  View,
   DeviceEventEmitter,
 } from "react-native";
 import { router } from "expo-router";
@@ -21,14 +16,31 @@ import {
   authenticateBiometric,
   getBiometricStatus,
 } from "@/storage/biometric";
+import {
+  cancelScheduledReminderNotifications,
+  requestNotificationPermission,
+  rescheduleEnabledReminderNotifications,
+} from "@/storage/notifications";
+import { clearReminderNotificationIds } from "@/storage/reminders";
+import { VALID_ALERT_OFFSETS } from "@/storage/preferences";
+import { useAppPreferences } from "@/components/app-preferences-provider";
+import {
+  AppAlert as Alert,
+  AppPressable as Pressable,
+  AppScrollView as ScrollView,
+  AppText as Text,
+  AppView as View,
+} from "@/components/app-primitives";
 
 const BIOMETRIC_LOCK_KEY = "expirybox_biometric_enabled";
 
 export default function SettingsScreen() {
+  const { preferences, updatePreferences } = useAppPreferences();
   const [backupOperation, setBackupOperation] = useState<
     "export" | "restore" | null
   >(null);
   const working = backupOperation !== null;
+  const [preferenceBusy, setPreferenceBusy] = useState(false);
   const [biometricEnabled, setBiometricEnabled] = useState(false);
   const [biometricLoading, setBiometricLoading] = useState(true);
 
@@ -49,6 +61,128 @@ export default function SettingsScreen() {
 
     loadBiometricSetting();
   }, []);
+
+  const handleNotificationToggle = async () => {
+    if (preferenceBusy || working) return;
+
+    setPreferenceBusy(true);
+
+    try {
+      if (preferences.notificationsEnabled) {
+        await cancelScheduledReminderNotifications();
+        await clearReminderNotificationIds();
+        await updatePreferences({ notificationsEnabled: false });
+        Alert.alert(
+          "Notifications disabled",
+          "Scheduled reminder alerts have been canceled. Your reminders are unchanged."
+        );
+        return;
+      }
+
+      const permissionGranted = await requestNotificationPermission();
+
+      if (!permissionGranted) {
+        Alert.alert(
+          "Permission required",
+          "Allow notifications in your device settings to turn reminder notifications on."
+        );
+        return;
+      }
+
+      await updatePreferences({ notificationsEnabled: true });
+
+      try {
+        await rescheduleEnabledReminderNotifications();
+      } catch (error) {
+        await updatePreferences({ notificationsEnabled: false });
+        throw error;
+      }
+
+      Alert.alert(
+        "Notifications enabled",
+        "Future enabled reminder alerts have been scheduled."
+      );
+    } catch (error) {
+      console.error("Failed to update notification preference:", error);
+
+      Alert.alert(
+        "Unable to update notifications",
+        error instanceof Error
+          ? error.message
+          : "Please try again. Your saved reminders have not been deleted."
+      );
+    } finally {
+      setPreferenceBusy(false);
+    }
+  };
+
+  const toggleDefaultAlert = async (offsetDays: number) => {
+    if (preferenceBusy || working) return;
+
+    const defaultAlertOffsets = preferences.defaultAlertOffsets.includes(
+      offsetDays
+    )
+      ? preferences.defaultAlertOffsets.filter((days) => days !== offsetDays)
+      : [...preferences.defaultAlertOffsets, offsetDays].sort(
+          (left, right) => right - left
+        );
+
+    setPreferenceBusy(true);
+
+    try {
+      await updatePreferences({ defaultAlertOffsets });
+    } catch (error) {
+      console.error("Failed to save default alert preferences:", error);
+      Alert.alert(
+        "Unable to save preferences",
+        "Your default alert schedule could not be saved. Please try again."
+      );
+    } finally {
+      setPreferenceBusy(false);
+    }
+  };
+
+  const handleLanguageChange = async (language: "en" | "hi") => {
+    if (language === preferences.language || preferenceBusy || working) return;
+
+    setPreferenceBusy(true);
+    let languageUpdated = false;
+
+    try {
+      if (preferences.notificationsEnabled) {
+        await cancelScheduledReminderNotifications();
+        await clearReminderNotificationIds();
+      }
+
+      await updatePreferences({ language });
+      languageUpdated = true;
+
+      if (preferences.notificationsEnabled) {
+        try {
+          await rescheduleEnabledReminderNotifications();
+        } catch (error) {
+          console.error(
+            "Language was saved, but notifications could not be rescheduled:",
+            error
+          );
+          Alert.alert(
+            "Language updated",
+            "Your language was saved, but reminder notifications could not be rescheduled. Check notification permission."
+          );
+        }
+      }
+    } catch (error) {
+      console.error("Failed to update language preference:", error);
+      if (!languageUpdated) {
+        Alert.alert(
+          "Unable to save preference",
+          "Your language setting could not be saved."
+        );
+      }
+    } finally {
+      setPreferenceBusy(false);
+    }
+  };
 
   const handleBiometricToggle = async () => {
     if (biometricLoading || biometricEnabled && working) return;
@@ -254,6 +388,173 @@ export default function SettingsScreen() {
       </Text>
 
       <View style={styles.section}>
+        <Text style={styles.sectionTitle}>App Preferences</Text>
+
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Appearance</Text>
+          <Text style={styles.cardDescription}>
+            Choose a theme or follow your device setting.
+          </Text>
+          <View style={styles.optionRow}>
+            {(["system", "light", "dark"] as const).map((appearance) => {
+              const selected = preferences.appearance === appearance;
+
+              return (
+                <Pressable
+                  key={appearance}
+                  style={[
+                    styles.optionChip,
+                    selected && styles.optionChipSelected,
+                  ]}
+                  onPress={() => {
+                    void updatePreferences({ appearance }).catch((error) => {
+                      console.error(
+                        "Failed to save appearance preference:",
+                        error
+                      );
+                      Alert.alert(
+                        "Unable to save preference",
+                        "Your appearance setting could not be saved."
+                      );
+                    });
+                  }}
+                  disabled={preferenceBusy || working}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                >
+                  <Text
+                    style={[
+                      styles.optionChipText,
+                      selected && styles.optionChipTextSelected,
+                    ]}
+                  >
+                    {appearance === "system"
+                      ? "System"
+                      : appearance === "light"
+                        ? "Light"
+                        : "Dark"}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Reminder Notifications</Text>
+          <Text style={styles.cardDescription}>
+            Turn off to cancel scheduled reminder alerts. Your reminders stay saved.
+          </Text>
+          <View style={styles.toggleRow}>
+            <View style={styles.toggleTextContainer}>
+              <Text style={styles.toggleTitle}>
+                {preferences.notificationsEnabled ? "Enabled" : "Disabled"}
+              </Text>
+              <Text style={styles.toggleDescription}>
+                {preferenceBusy
+                  ? "Updating notifications..."
+                  : "Schedule alerts for enabled reminders."}
+              </Text>
+            </View>
+            <Pressable
+              style={[
+                styles.toggle,
+                preferences.notificationsEnabled && styles.toggleActive,
+                (preferenceBusy || working) && styles.disabledButton,
+              ]}
+              onPress={() => void handleNotificationToggle()}
+              disabled={preferenceBusy || working}
+              accessibilityRole="switch"
+              accessibilityState={{
+                checked: preferences.notificationsEnabled,
+                disabled: preferenceBusy || working,
+              }}
+              accessibilityLabel="Reminder notifications"
+            >
+              <View
+                style={[
+                  styles.toggleThumb,
+                  preferences.notificationsEnabled &&
+                    styles.toggleThumbActive,
+                ]}
+              />
+            </Pressable>
+          </View>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Default Alert Schedule</Text>
+          <Text style={styles.cardDescription}>
+            Choose which alerts are preselected for new reminders.
+          </Text>
+          <View style={styles.optionRow}>
+            {VALID_ALERT_OFFSETS.map((days) => {
+              const selected =
+                preferences.defaultAlertOffsets.includes(days);
+
+              return (
+                <Pressable
+                  key={days}
+                  style={[
+                    styles.optionChip,
+                    selected && styles.optionChipSelected,
+                  ]}
+                  onPress={() => void toggleDefaultAlert(days)}
+                  disabled={preferenceBusy || working}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: selected }}
+                >
+                  <Text
+                    style={[
+                      styles.optionChipText,
+                      selected && styles.optionChipTextSelected,
+                    ]}
+                  >
+                    {days} days
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Language</Text>
+          <Text style={styles.cardDescription}>
+            Choose the language used in ExpiryBox.
+          </Text>
+          <View style={styles.optionRow}>
+            {(["en", "hi"] as const).map((language) => {
+              const selected = preferences.language === language;
+
+              return (
+                <Pressable
+                  key={language}
+                  style={[
+                    styles.optionChip,
+                    selected && styles.optionChipSelected,
+                  ]}
+                  onPress={() => void handleLanguageChange(language)}
+                  disabled={preferenceBusy}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                >
+                  <Text
+                    style={[
+                      styles.optionChipText,
+                      selected && styles.optionChipTextSelected,
+                    ]}
+                  >
+                    {language === "en" ? "English" : "हिन्दी"}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.section}>
         <Text style={styles.sectionTitle}>Security & Privacy</Text>
 
         <View style={styles.card}>
@@ -372,21 +673,28 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 8,
   },
   backButton: {
-    width: 40,
-    height: 40,
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: "#F4F5F8",
     alignItems: "center",
     justifyContent: "center",
   },
   backButtonText: {
     fontSize: 40,
     color: "#171717",
-    lineHeight: 40,
+    lineHeight: 30,
+    fontWeight: "500",
+    paddingRight: 14,
+    paddingBottom: 9,
   },
   heading: {
-    fontSize: 30,
+    flex: 1,
+    textAlign: "left",
+    fontSize: 26,
     fontWeight: "800",
     color: "#171717",
   },
@@ -467,6 +775,31 @@ const styles = StyleSheet.create({
   },
   toggleThumbActive: {
     alignSelf: "flex-end",
+  },
+  optionRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  optionChip: {
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "#E2E5E9",
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+  },
+  optionChipSelected: {
+    borderColor: "#171717",
+    backgroundColor: "#171717",
+  },
+  optionChipText: {
+    color: "#333333",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  optionChipTextSelected: {
+    color: "#FFFFFF",
   },
   loadingText: {
     color: "#777777",

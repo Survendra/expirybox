@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import {
-  View,
-  Text,
   StyleSheet,
-  Pressable,
   ActivityIndicator,
 } from "react-native";
+import {
+  AppPressable as Pressable,
+  AppText as Text,
+  AppView as View,
+} from "@/components/app-primitives";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import {
   authenticateBiometric,

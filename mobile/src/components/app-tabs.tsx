@@ -9,13 +9,15 @@ import {
 import { router, usePathname, type Href } from "expo-router";
 import {
   Image,
-  Pressable,
   StyleSheet,
-  Text,
-  View,
   type ImageSourcePropType,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  AppPressable as Pressable,
+  AppSafeAreaView as SafeAreaView,
+  AppText as Text,
+  AppView as View,
+} from "@/components/app-primitives";
 
 export default function AppTabs() {
   const pathname = usePathname();

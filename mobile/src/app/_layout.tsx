@@ -19,6 +19,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as Notifications from 'expo-notifications';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { AppPreferencesProvider } from '@/components/app-preferences-provider';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -204,54 +205,56 @@ export default function RootLayout() {
   }
 
   return (
-    <ThemeProvider
-      value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}
-    >
-      <AnimatedSplashOverlay />
+    <AppPreferencesProvider>
+      <ThemeProvider
+        value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}
+      >
+        <AnimatedSplashOverlay />
 
-      <Stack>
-        <Stack.Screen
-          name="lock"
-          options={{
-            headerShown: false,
-            gestureEnabled: false,
-          }}
-        />
+        <Stack>
+          <Stack.Screen
+            name="lock"
+            options={{
+              headerShown: false,
+              gestureEnabled: false,
+            }}
+          />
 
-        <Stack.Screen
-          name="(tabs)"
-          options={{ headerShown: false }}
-        />
+          <Stack.Screen
+            name="(tabs)"
+            options={{ headerShown: false }}
+          />
 
-        <Stack.Screen
-          name="add-reminder"
-          options={{
-            headerShown: false,
-            presentation: 'card',
-          }}
-        />
+          <Stack.Screen
+            name="add-reminder"
+            options={{
+              headerShown: false,
+              presentation: 'card',
+            }}
+          />
 
-        <Stack.Screen
-          name="edit-reminder"
-          options={{
-            headerShown: false,
-          }}
-        />
+          <Stack.Screen
+            name="edit-reminder"
+            options={{
+              headerShown: false,
+            }}
+          />
 
-        <Stack.Screen
-          name="all-reminders"
-          options={{
-            headerShown: false,
-          }}
-        />
+          <Stack.Screen
+            name="all-reminders"
+            options={{
+              headerShown: false,
+            }}
+          />
 
-        <Stack.Screen
-          name="reminder/[id]"
-          options={{
-            headerShown: false,
-          }}
-        />
-      </Stack>
-    </ThemeProvider>
+          <Stack.Screen
+            name="reminder/[id]"
+            options={{
+              headerShown: false,
+            }}
+          />
+        </Stack>
+      </ThemeProvider>
+    </AppPreferencesProvider>
   );
 }

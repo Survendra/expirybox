@@ -1,9 +1,5 @@
 import {
-  Alert,
-  Pressable,
   StyleSheet,
-  Text,
-  View,
 } from "react-native";
 import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
 import { useState, useCallback } from "react";
@@ -14,6 +10,12 @@ import {
 } from "@/storage/reminders";
 
 import { cancelReminderNotifications } from "@/storage/notifications";
+import {
+  AppAlert as Alert,
+  AppPressable as Pressable,
+  AppText as Text,
+  AppView as View,
+} from "@/components/app-primitives";
 
 function getExpiryMessage(expiryDate: string): string {
   const [datePart] = expiryDate.split(" ");
@@ -120,28 +122,43 @@ export default function ReminderDetailsScreen() {
 
   const [reminder, setReminder] = useState<Reminder | undefined>();
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  const loadReminder = useCallback(
+    async (isActive: () => boolean = () => true) => {
+      if (!id) {
+        setReminder(undefined);
+        setLoading(false);
+        return;
+      }
+
+      setLoading(true);
+      setLoadError(false);
+
+      try {
+        const data = await getReminderById(id);
+        if (isActive()) setReminder(data);
+      } catch (error) {
+        console.error("Failed to load reminder:", error);
+        if (isActive()) setLoadError(true);
+      } finally {
+        if (isActive()) setLoading(false);
+      }
+    },
+    [id]
+  );
 
   useFocusEffect(
     useCallback(() => {
-        const loadReminder = async () => {
-        if (!id) return;
+      let active = true;
+      void loadReminder(() => active);
 
-        try {
-            setLoading(true);
-
-            const data = await getReminderById(id);
-            setReminder(data);
-        } catch (error) {
-            console.error("Failed to load reminder:", error);
-        } finally {
-            setLoading(false);
-        }
-        };
-
-        void loadReminder();
-    }, [id])
-);
+      return () => {
+        active = false;
+      };
+    }, [loadReminder])
+  );
 
   if (loading) {
     return (
@@ -154,13 +171,28 @@ export default function ReminderDetailsScreen() {
   if (!reminder) {
     return (
       <View style={styles.center}>
-        <Text style={styles.errorTitle}>Reminder not found</Text>
+        <Text style={styles.errorTitle}>
+          {loadError ? "Unable to load reminder" : "Reminder not found"}
+        </Text>
+        <Text style={styles.errorMessage}>
+          {loadError
+            ? "Check your storage and try again."
+            : "This reminder may have been deleted."}
+        </Text>
 
         <Pressable
           style={styles.backButton}
-          onPress={() => router.replace("/")}
+          onPress={() => {
+            if (loadError) {
+              void loadReminder();
+            } else {
+              router.replace("/");
+            }
+          }}
         >
-          <Text style={styles.backButtonText}>Go Back</Text>
+          <Text style={styles.backButtonText}>
+            {loadError ? "Retry" : "Go Back"}
+          </Text>
         </Pressable>
       </View>
     );
@@ -187,7 +219,9 @@ export default function ReminderDetailsScreen() {
           </Text>
         </View>
 
-        <Text style={styles.name}>{reminder.name}</Text>
+        <Text style={styles.name} translate={false}>
+          {reminder.name}
+        </Text>
 
         <Text style={styles.category}>
           {reminder.category}
@@ -475,6 +509,13 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: "600",
     marginBottom: 20,
+  },
+  errorMessage: {
+    fontSize: 14,
+    color: "#666666",
+    marginTop: 8,
+    marginBottom: 18,
+    textAlign: "center",
   },
 
   backButton: {

@@ -1,12 +1,6 @@
 import {
-  Alert,
   Platform,
-  Pressable,
-  ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
-  View,
 } from "react-native";
 import { useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
@@ -14,6 +8,15 @@ import DateTimePicker from "@react-native-community/datetimepicker";
 import { saveReminder, type ReminderAlert } from "@/storage/reminders";
 import { scheduleReminderAlertNotification, cancelReminderNotifications, } from "@/storage/notifications";
 import { isAfterCalendarDay } from "@/storage/backup-domain";
+import { useAppPreferences } from "@/components/app-preferences-provider";
+import {
+  AppAlert as Alert,
+  AppPressable as Pressable,
+  AppScrollView as ScrollView,
+  AppText as Text,
+  AppTextInput as TextInput,
+  AppView as View,
+} from "@/components/app-primitives";
 
 function getInitialExpiryDate(value?: string): Date | null {
   if (!value) return null;
@@ -38,6 +41,7 @@ function getInitialExpiryDate(value?: string): Date | null {
 }
 
 export default function AddReminderScreen() {
+  const { preferences } = useAppPreferences();
   const { expiryDate: initialExpiryDate } = useLocalSearchParams<{
     expiryDate?: string;
   }>();
@@ -48,7 +52,9 @@ export default function AddReminderScreen() {
   );
   const [showExpiryPicker, setShowExpiryPicker] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [selectedPresets, setSelectedPresets] = useState<number[]>([]);
+  const [selectedPresets, setSelectedPresets] = useState<number[]>(
+    () => preferences.defaultAlertOffsets
+  );
 
   const [customAlerts, setCustomAlerts] = useState<
     { id: string; date: Date; enabled: boolean }[]

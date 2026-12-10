@@ -1,10 +1,5 @@
 import {
   StyleSheet,
-  Text,
-  View,
-  Pressable,
-  ScrollView,
-  TextInput,
 } from "react-native";
 import {
   router,
@@ -17,6 +12,13 @@ import {
   getReminders,
   type Reminder,
 } from "@/storage/reminders";
+import {
+  AppPressable as Pressable,
+  AppScrollView as ScrollView,
+  AppText as Text,
+  AppTextInput as TextInput,
+  AppView as View,
+} from "@/components/app-primitives";
 
 function getExpiryText(expiryDate: string) {
   const [day, month, year] = expiryDate.split("/").map(Number);
@@ -282,7 +284,7 @@ export default function AllRemindersScreen() {
           </Text>
 
           <Text style={styles.emptyText}>
-            Please try again.
+            Check your storage and try again.
           </Text>
 
           <Pressable
@@ -347,7 +349,7 @@ export default function AllRemindersScreen() {
               </View>
 
               <View style={styles.info}>
-                <Text style={styles.name}>
+                <Text style={styles.name} translate={false}>
                   {reminder.name}
                 </Text>
 

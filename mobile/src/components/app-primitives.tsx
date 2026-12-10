@@ -1,0 +1,271 @@
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type AlertButton,
+  type PressableProps,
+  type ScrollViewProps,
+  type StyleProp,
+  type TextInputProps,
+  type TextProps,
+  type TextStyle,
+  type ViewProps,
+  type ViewStyle,
+} from "react-native";
+import {
+  forwardRef,
+  type ComponentRef,
+  type ReactNode,
+} from "react";
+import { useColorScheme } from "react-native";
+import {
+  SafeAreaView,
+  type SafeAreaViewProps,
+} from "react-native-safe-area-context";
+import {
+  getActiveLanguage,
+  translateText,
+} from "@/constants/translations";
+import { useAppPreferences } from "@/components/app-preferences-provider";
+
+const darkColorMap: Record<string, string> = {
+  "#FFFFFF": "#1C1D22",
+  "#FFF": "#1C1D22",
+  "#F7F8FA": "#111216",
+  "#F7F8F5": "#111216",
+  "#F8F9FC": "#111216",
+  "#F8FAFC": "#111216",
+  "#F8F8F8": "#202127",
+  "#F2F3F5": "#2C2D34",
+  "#F1F2F4": "#2C2D34",
+  "#F4F5F8": "#2C2D34",
+  "#D1D5DB": "#43454D",
+  "#FFECEC": "#3A2226",
+  "#FFF4E5": "#3B3020",
+  "#FFF4E0": "#3B3020",
+  "#EAF7EE": "#20352A",
+  "#E8F7EF": "#20352A",
+  "#EEEEEE": "#36373E",
+  "#E9E9E9": "#36373E",
+  "#E8EAF0": "#36373E",
+  "#E4E4E4": "#36373E",
+  "#E2E5E9": "#36373E",
+  "#111111": "#F5F5F6",
+  "#111": "#F5F5F6",
+  "#171717": "#F5F5F6",
+  "#19172A": "#F5F5F6",
+  "#172033": "#F5F5F6",
+  "#222222": "#E7E7EA",
+  "#222": "#E7E7EA",
+  "#333333": "#D2D3D7",
+  "#333": "#D2D3D7",
+  "#555555": "#B9BBC2",
+  "#555": "#B9BBC2",
+  "#626675": "#B9BBC2",
+  "#666666": "#B9BBC2",
+  "#64748B": "#B9BBC2",
+  "#707482": "#B9BBC2",
+  "#777777": "#A7A9B0",
+  "#777": "#A7A9B0",
+  "#888888": "#9B9DA5",
+  "#888": "#9B9DA5",
+  "#999999": "#898B94",
+  "#999": "#898B94",
+};
+
+function mapStyle<T extends ViewStyle | TextStyle>(
+  style: StyleProp<T>,
+  isDark: boolean
+): StyleProp<T> {
+  if (!isDark) return style;
+
+  const flattened = StyleSheet.flatten(style);
+  if (!flattened) return flattened;
+
+  const mapped = { ...flattened } as Record<string, unknown>;
+
+  for (const key of ["backgroundColor", "borderColor", "color"] as const) {
+    const color = mapped[key];
+
+    if (typeof color === "string") {
+      mapped[key] = darkColorMap[color.toUpperCase()] ?? color;
+    }
+  }
+
+  return mapped as T;
+}
+
+function translateChildren(
+  children: ReactNode,
+  language: "en" | "hi"
+): ReactNode {
+  if (typeof children === "string") {
+    return translateText(children, language);
+  }
+
+  if (Array.isArray(children)) {
+    return children.map((child) => translateChildren(child, language));
+  }
+
+  return children;
+}
+
+export function AppView({ style, ...props }: ViewProps) {
+  const colorScheme = useColorScheme();
+
+  return (
+    <View
+      {...props}
+      style={mapStyle(style, colorScheme === "dark")}
+    />
+  );
+}
+
+type AppTextProps = TextProps & {
+  translate?: boolean;
+};
+
+export function AppText({
+  children,
+  style,
+  translate = true,
+  ...props
+}: AppTextProps) {
+  const colorScheme = useColorScheme();
+  const { preferences } = useAppPreferences();
+
+  return (
+    <Text
+      {...props}
+      style={mapStyle(style, colorScheme === "dark")}
+    >
+      {translate
+        ? translateChildren(children, preferences.language)
+        : children}
+    </Text>
+  );
+}
+
+export const AppPressable = forwardRef<
+  ComponentRef<typeof Pressable>,
+  PressableProps
+>(
+  function AppPressable(
+    { style, accessibilityLabel, accessibilityHint, ...props },
+    ref
+  ) {
+    const colorScheme = useColorScheme();
+    const { preferences } = useAppPreferences();
+
+    return (
+      <Pressable
+        {...props}
+        ref={ref}
+        accessibilityLabel={
+          accessibilityLabel
+            ? translateText(accessibilityLabel, preferences.language)
+            : accessibilityLabel
+        }
+        accessibilityHint={
+          accessibilityHint
+            ? translateText(accessibilityHint, preferences.language)
+            : accessibilityHint
+        }
+        style={
+          typeof style === "function"
+            ? (state) => mapStyle(style(state), colorScheme === "dark")
+            : mapStyle(style, colorScheme === "dark")
+        }
+      />
+    );
+  }
+);
+
+export function AppScrollView({ style, contentContainerStyle, ...props }: ScrollViewProps) {
+  const colorScheme = useColorScheme();
+
+  return (
+    <ScrollView
+      {...props}
+      style={mapStyle(style, colorScheme === "dark")}
+      contentContainerStyle={mapStyle(
+        contentContainerStyle,
+        colorScheme === "dark"
+      )}
+    />
+  );
+}
+
+export function AppTextInput({
+  style,
+  placeholder,
+  placeholderTextColor,
+  accessibilityLabel,
+  ...props
+}: TextInputProps) {
+  const colorScheme = useColorScheme();
+  const { preferences } = useAppPreferences();
+
+  return (
+    <TextInput
+      {...props}
+      placeholder={
+        placeholder
+          ? translateText(placeholder, preferences.language)
+          : placeholder
+      }
+      accessibilityLabel={
+        accessibilityLabel
+          ? translateText(accessibilityLabel, preferences.language)
+          : accessibilityLabel
+      }
+      style={mapStyle(style, colorScheme === "dark")}
+      placeholderTextColor={
+        colorScheme === "dark"
+          ? typeof placeholderTextColor === "string"
+            ? darkColorMap[placeholderTextColor.toUpperCase()] ??
+              placeholderTextColor
+            : placeholderTextColor ?? "#898B94"
+          : placeholderTextColor
+      }
+    />
+  );
+}
+
+export function AppSafeAreaView({ style, ...props }: SafeAreaViewProps) {
+  const colorScheme = useColorScheme();
+
+  return (
+    <SafeAreaView
+      {...props}
+      style={mapStyle(style, colorScheme === "dark")}
+    />
+  );
+}
+
+export const AppAlert = {
+  alert(
+    title: string,
+    message?: string,
+    buttons?: AlertButton[],
+    options?: Parameters<typeof Alert.alert>[3]
+  ) {
+    const language = getActiveLanguage();
+
+    Alert.alert(
+      translateText(title, language),
+      message ? translateText(message, language) : undefined,
+      buttons?.map((button) => ({
+        ...button,
+        text: button.text
+          ? translateText(button.text, language)
+          : undefined,
+      })),
+      options
+    );
+  },
+};

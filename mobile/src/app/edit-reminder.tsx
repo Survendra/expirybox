@@ -1,18 +1,20 @@
 import {
-  Alert,
   Platform,
-  Pressable,
-  ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
-  View,
 } from "react-native";
 import { useEffect, useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import DateTimePicker from "@react-native-community/datetimepicker";
 
 import { isAfterCalendarDay } from "@/storage/backup-domain";
+import {
+  AppAlert as Alert,
+  AppPressable as Pressable,
+  AppScrollView as ScrollView,
+  AppText as Text,
+  AppTextInput as TextInput,
+  AppView as View,
+} from "@/components/app-primitives";
 import {
   getReminderById,
   updateReminder,

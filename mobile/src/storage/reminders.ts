@@ -365,6 +365,21 @@ export async function updateReminder(
   });
 }
 
+export async function clearReminderNotificationIds(): Promise<void> {
+  return withStorageLock(async () => {
+    const db = await readyDatabase();
+
+    await db.withTransactionAsync(async () => {
+      await db.runAsync(
+        "UPDATE reminders SET notificationId = NULL"
+      );
+      await db.runAsync(
+        "UPDATE reminder_alerts SET notificationId = NULL"
+      );
+    });
+  });
+}
+
 export async function mergeReminders(
   incomingReminders: Reminder[]
 ): Promise<{ imported: Reminder[]; skipped: number }> {

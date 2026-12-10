@@ -1,15 +1,18 @@
 
 import { useCallback, useMemo, useState } from "react";
 import {
-  Pressable,
-  ScrollView,
   StyleSheet,
-  Text,
-  View,
 } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 
 import { getReminders, type Reminder } from "@/storage/reminders";
+import { useAppPreferences } from "@/components/app-preferences-provider";
+import {
+  AppPressable as Pressable,
+  AppScrollView as ScrollView,
+  AppText as Text,
+  AppView as View,
+} from "@/components/app-primitives";
 
 const COLORS = {
   background: "#F7F8FA",
@@ -100,6 +103,7 @@ function getCategoryIcon(category: string) {
 }
 
 export default function CalendarScreen() {
+  const { preferences } = useAppPreferences();
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [selectedDate, setSelectedDate] = useState(() => {
     const date = new Date();
@@ -113,33 +117,38 @@ export default function CalendarScreen() {
   });
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+
+  const loadReminders = useCallback(
+    async (isActive: () => boolean = () => true) => {
+      if (isActive()) {
+        setLoading(true);
+        setLoadError(false);
+      }
+
+      try {
+        const data = await getReminders();
+
+        if (isActive()) setReminders(data);
+      } catch (error) {
+        console.error("Failed to load calendar reminders:", error);
+        if (isActive()) setLoadError(true);
+      } finally {
+        if (isActive()) setLoading(false);
+      }
+    },
+    []
+  );
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
-
-      async function loadReminders() {
-        try {
-          const data = await getReminders();
-
-          if (active) {
-            setReminders(data);
-          }
-        } catch (error) {
-          console.error("Failed to load calendar reminders:", error);
-        } finally {
-          if (active) {
-            setLoading(false);
-          }
-        }
-      }
-
-      void loadReminders();
+      void loadReminders(() => active);
 
       return () => {
         active = false;
       };
-    }, [])
+    }, [loadReminders])
   );
 
   const remindersByDate = useMemo(() => {
@@ -246,10 +255,13 @@ export default function CalendarScreen() {
           </Pressable>
 
           <Text style={styles.monthTitle}>
-            {visibleMonth.toLocaleDateString("en-US", {
+            {visibleMonth.toLocaleDateString(
+              preferences.language === "hi" ? "hi-IN" : "en-IN",
+              {
               month: "long",
               year: "numeric",
-            })}
+              }
+            )}
           </Text>
 
           <Pressable
@@ -347,12 +359,15 @@ export default function CalendarScreen() {
             Selected Date
           </Text>
           <Text style={styles.selectedDateText}>
-            {selectedDate.toLocaleDateString("en-US", {
+            {selectedDate.toLocaleDateString(
+              preferences.language === "hi" ? "hi-IN" : "en-IN",
+              {
               weekday: "long",
               day: "numeric",
               month: "long",
               year: "numeric",
-            })}
+              }
+            )}
           </Text>
         </View>
 
@@ -369,15 +384,43 @@ export default function CalendarScreen() {
             Loading reminders...
           </Text>
         </View>
+      ) : loadError ? (
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyIcon}>⚠️</Text>
+          <Text style={styles.emptyTitle}>
+            Unable to load reminders
+          </Text>
+          <Text style={styles.emptyText}>
+            Check your storage and try again.
+          </Text>
+          <Pressable
+            style={styles.addButton}
+            onPress={() => void loadReminders()}
+          >
+            <Text style={styles.addButtonText}>Retry</Text>
+          </Pressable>
+        </View>
       ) : selectedReminders.length === 0 ? (
         <View style={styles.emptyCard}>
           <Text style={styles.emptyIcon}>📅</Text>
           <Text style={styles.emptyTitle}>
-            No expiry reminders
+            {reminders.length === 0
+              ? "No reminders yet"
+              : "No expiry reminders"}
           </Text>
           <Text style={styles.emptyText}>
-            There are no reminders expiring on this date.
+            {reminders.length === 0
+              ? "Add your first expiry reminder to get started."
+              : "There are no reminders expiring on this date."}
           </Text>
+          {reminders.length === 0 && (
+            <Pressable
+              style={styles.addButton}
+              onPress={() => router.push("/add-reminder")}
+            >
+              <Text style={styles.addButtonText}>+ Add Reminder</Text>
+            </Pressable>
+          )}
         </View>
       ) : (
         selectedReminders.map((reminder) => {
@@ -405,7 +448,7 @@ export default function CalendarScreen() {
               </View>
 
               <View style={styles.reminderContent}>
-                <Text style={styles.reminderName}>
+                <Text style={styles.reminderName} translate={false}>
                   {reminder.name}
                 </Text>
 

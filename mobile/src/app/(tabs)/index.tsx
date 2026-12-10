@@ -1,7 +1,17 @@
-import { StyleSheet, Text, View, Pressable, ScrollView } from "react-native";
+import { StyleSheet } from "react-native";
 import { useState, useCallback } from "react";
 import { getReminders, Reminder } from "@/storage/reminders";
 import { useFocusEffect, router } from "expo-router";
+import {
+  AppPressable as Pressable,
+  AppScrollView as ScrollView,
+  AppText as Text,
+  AppView as View,
+} from "@/components/app-primitives";
+import {
+  getMostRelevantReminderFilter,
+  getReminderExpiryDays,
+} from "@/storage/reminder-filter";
 
 function getGreeting() {
   const hour = new Date().getHours();
@@ -29,22 +39,8 @@ function getCategoryIcon(category: string) {
   return icons[category] ?? "📦";
 }
 
-function getDaysUntilExpiry(expiryDate: string) {
-  const [day, month, year] = expiryDate.split("/").map(Number);
-
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  const expiry = new Date(year, month - 1, day);
-  expiry.setHours(0, 0, 0, 0);
-
-  return Math.round(
-    (expiry.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
-  );
-}
-
 function getExpiryText(expiryDate: string) {
-  const days = getDaysUntilExpiry(expiryDate);
+  const days = getReminderExpiryDays(expiryDate);
 
   if (days < 0) {
     return `Expired ${Math.abs(days)} days ago`;
@@ -62,7 +58,7 @@ function getExpiryText(expiryDate: string) {
 }
 
 function getExpiryStatus(expiryDate: string) {
-  const days = getDaysUntilExpiry(expiryDate);
+  const days = getReminderExpiryDays(expiryDate);
 
   if (days < 0) {
     return {
@@ -89,38 +85,45 @@ function getExpiryStatus(expiryDate: string) {
 
 export default function HomeScreen() {
   const [reminders, setReminders] = useState<Reminder[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [filter, setFilter] = useState<
     "active" | "soon" | "expired"
   >("active");
 
+  const loadReminders = useCallback(async () => {
+    try {
+      setLoading(true);
+      setLoadError(false);
+      const data = await getReminders();
+
+      const sortedReminders = [...data].sort((a, b) => {
+        const [dayA, monthA, yearA] = a.expiryDate.split("/").map(Number);
+        const [dayB, monthB, yearB] = b.expiryDate.split("/").map(Number);
+        const dateA = new Date(yearA, monthA - 1, dayA);
+        const dateB = new Date(yearB, monthB - 1, dayB);
+
+        return dateA.getTime() - dateB.getTime();
+      });
+
+      setReminders(sortedReminders);
+      setFilter(getMostRelevantReminderFilter(sortedReminders));
+    } catch (error) {
+      console.error("Failed to load reminders:", error);
+      setLoadError(true);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
-      const loadReminders = async () => {
-        try {
-          const data = await getReminders();
-
-          const sortedReminders = [...data].sort((a, b) => {
-            const [dayA, monthA, yearA] = a.expiryDate.split("/").map(Number);
-            const [dayB, monthB, yearB] = b.expiryDate.split("/").map(Number);
-
-            const dateA = new Date(yearA, monthA - 1, dayA);
-            const dateB = new Date(yearB, monthB - 1, dayB);
-
-            return dateA.getTime() - dateB.getTime();
-          });
-
-          setReminders(sortedReminders);
-        } catch (error) {
-          console.error("Failed to load reminders", error);
-        }
-      };
-
       void loadReminders();
-    }, [])
+    }, [loadReminders])
   );
 
   const filteredReminders = reminders.filter((reminder) => {
-    const days = getDaysUntilExpiry(reminder.expiryDate);
+    const days = getReminderExpiryDays(reminder.expiryDate);
 
     if (filter === "active") {
       return days > 30;
@@ -134,11 +137,11 @@ export default function HomeScreen() {
   });
 
   const expiredCount = reminders.filter(
-    (reminder) => getDaysUntilExpiry(reminder.expiryDate) < 0
+    (reminder) => getReminderExpiryDays(reminder.expiryDate) < 0
   ).length;
 
   const expiringSoonCount = reminders.filter((reminder) => {
-    const days = getDaysUntilExpiry(reminder.expiryDate);
+    const days = getReminderExpiryDays(reminder.expiryDate);
     return days >= 0 && days <= 30;
   }).length;
 
@@ -264,7 +267,27 @@ export default function HomeScreen() {
           </Pressable>
         </View>
 
-        {filteredReminders.length === 0 ? (
+        {loading ? (
+          <View style={styles.emptyState}>
+            <Text style={styles.emptyText}>Loading reminders...</Text>
+          </View>
+        ) : loadError ? (
+          <View style={styles.emptyState}>
+            <Text style={styles.emptyIcon}>⚠️</Text>
+            <Text style={styles.emptyTitle}>
+              Unable to load reminders
+            </Text>
+            <Text style={styles.emptyText}>
+              Check your storage and try again.
+            </Text>
+            <Pressable
+              style={styles.retryButton}
+              onPress={() => void loadReminders()}
+            >
+              <Text style={styles.retryButtonText}>Retry</Text>
+            </Pressable>
+          </View>
+        ) : filteredReminders.length === 0 ? (
           <View style={styles.emptyState}>
             <Text style={styles.emptyIcon}>
               {filter === "active"
@@ -284,7 +307,9 @@ export default function HomeScreen() {
 
             <Text style={styles.emptyText}>
               {filter === "active"
-                ? "Active reminders will appear here."
+                ? reminders.length === 0
+                  ? "Add your first expiry reminder to get started."
+                  : "No active reminders match this filter. Check Expiring Soon or Expired."
                 : filter === "soon"
                   ? "There are no reminders expiring within the next 30 days."
                   : "You're all caught up!"}
@@ -359,7 +384,7 @@ function ExpiryCard({
       </View>
 
       <View style={styles.cardContent}>
-        <Text style={styles.cardName}>{name}</Text>
+        <Text style={styles.cardName} translate={false}>{name}</Text>
         <View style={styles.categoryRow}>
           <Text style={styles.category}>{category}</Text>
 
@@ -632,5 +657,18 @@ emptyText: {
   color: "#666666",
   textAlign: "center",
   lineHeight: 21,
+},
+retryButton: {
+  marginTop: 16,
+  backgroundColor: "#111111",
+  borderRadius: 12,
+  paddingHorizontal: 20,
+  paddingVertical: 11,
+},
+
+retryButtonText: {
+  color: "#FFFFFF",
+  fontSize: 14,
+  fontWeight: "600",
 },
 });
