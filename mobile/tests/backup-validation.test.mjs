@@ -6,6 +6,7 @@ import {
   isValidReminder,
   parseStoredReminders,
   parseBackupJson,
+  isAfterCalendarDay,
   selectNewReminders,
   restoreNewReminders,
 } from "../src/storage/backup-domain.ts";
@@ -42,6 +43,19 @@ test("parses a valid backup and validates calendar dates", () => {
   );
 
   assert.equal(parsed.reminders.length, 1);
+});
+
+test("compares alerts to expiry dates by calendar day", () => {
+  const expiryDay = new Date(2026, 11, 10);
+
+  assert.equal(
+    isAfterCalendarDay(new Date(2026, 11, 10, 23, 59), expiryDay),
+    false
+  );
+  assert.equal(
+    isAfterCalendarDay(new Date(2026, 11, 11), expiryDay),
+    true
+  );
 });
 
 test("export data excludes device-specific notification IDs", () => {

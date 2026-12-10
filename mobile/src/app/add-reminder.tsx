@@ -13,6 +13,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { saveReminder, type ReminderAlert } from "@/storage/reminders";
 import { scheduleReminderAlertNotification, cancelReminderNotifications, } from "@/storage/notifications";
+import { isAfterCalendarDay } from "@/storage/backup-domain";
 
 function getInitialExpiryDate(value?: string): Date | null {
   if (!value) return null;
@@ -95,7 +96,7 @@ export default function AddReminderScreen() {
       return;
     }
 
-    if (customAlertDate > expiryDate) {
+    if (isAfterCalendarDay(customAlertDate, expiryDate)) {
       Alert.alert(
         "Invalid date",
         "The alert cannot be after the expiry date."
@@ -174,7 +175,7 @@ export default function AddReminderScreen() {
     }
 
     for (const alert of customAlerts) {
-      if (alert.date > expiryDate) {
+      if (isAfterCalendarDay(alert.date, expiryDate)) {
         Alert.alert(
           "Invalid alert",
           "A custom alert cannot be after the expiry date."

@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import DateTimePicker from "@react-native-community/datetimepicker";
 
+import { isAfterCalendarDay } from "@/storage/backup-domain";
 import {
   getReminderById,
   updateReminder,
@@ -195,7 +196,7 @@ export default function EditReminderScreen() {
         return;
       }
 
-      if (alertDate > expiryDate) {
+      if (isAfterCalendarDay(alertDate, expiryDate)) {
         Alert.alert(
           "Invalid alert",
           "An alert cannot be after the expiry date."
@@ -624,10 +625,7 @@ export default function EditReminderScreen() {
                 return;
               }
 
-              if (
-                expiryDate &&
-                updatedDate.toDateString() > expiryDate.toDateString()
-              ) {
+              if (expiryDate && isAfterCalendarDay(updatedDate, expiryDate)) {
                 Alert.alert(
                   "Invalid date",
                   "The alert cannot be after the expiry date."

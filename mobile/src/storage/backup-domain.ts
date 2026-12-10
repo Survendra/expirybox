@@ -64,6 +64,21 @@ function parseCalendarDay(value: string): number | undefined {
   return timestamp;
 }
 
+export function isAfterCalendarDay(date: Date, calendarDay: Date): boolean {
+  const dateDay = new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate()
+  );
+  const comparisonDay = new Date(
+    calendarDay.getFullYear(),
+    calendarDay.getMonth(),
+    calendarDay.getDate()
+  );
+
+  return dateDay > comparisonDay;
+}
+
 export function parseReminderDateTime(value: string): Date | undefined {
   const match = REMINDER_DATE_PATTERN.exec(value);
 
