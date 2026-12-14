@@ -160,11 +160,6 @@ export default function SettingsScreen() {
     let languageUpdated = false;
 
     try {
-      if (preferences.notificationsEnabled) {
-        await cancelScheduledReminderNotifications();
-        await clearReminderNotificationIds();
-      }
-
       await updatePreferences({ language });
       languageUpdated = true;
 
@@ -435,7 +430,7 @@ export default function SettingsScreen() {
                       );
                     });
                   }}
-                  disabled={preferenceBusy || working}
+                  disabled={working}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                 >
