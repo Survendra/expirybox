@@ -222,16 +222,14 @@ export default function RootLayout() {
     return () => subscription.remove();
   }, [router]);
 
-  if (!securityReady && Platform.OS !== 'web') {
-    return null;
-  }
-
   return (
     <AppPreferencesProvider>
       <ThemeProvider
         value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}
       >
-        <AnimatedSplashOverlay />
+        {(securityReady || Platform.OS === 'web') && (
+          <AnimatedSplashOverlay />
+        )}
 
         <Stack>
           <Stack.Screen
