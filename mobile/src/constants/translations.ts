@@ -36,6 +36,7 @@ const hindiText: Record<string, string> = {
   "Select expiry date": "समाप्ति तिथि चुनें",
   " days before expiry": " दिन पहले",
   "Invalid preset alert": "पहले से तय अलर्ट अमान्य है",
+  "Alert needs attention": "अलर्ट पर ध्यान दें",
   "The alert cannot be after the expiry date.": "अलर्ट समाप्ति तिथि के बाद नहीं हो सकता।",
   "Please select a future alert date and time.": "कृपया भविष्य की तारीख और समय चुनें।",
   "Reminder Added": "रिमाइंडर जोड़ा गया",

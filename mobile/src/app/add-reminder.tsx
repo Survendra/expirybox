@@ -46,6 +46,36 @@ function getInitialExpiryDate(value?: string): Date | null {
   return date >= today ? date : null;
 }
 
+function getPresetAlertValidationError(
+  days: number,
+  expiryDate: Date | null
+): string | null {
+  if (!expiryDate) return null;
+
+  const alertDate = new Date(expiryDate);
+  alertDate.setDate(alertDate.getDate() - days);
+  alertDate.setHours(9, 0, 0, 0);
+
+  return alertDate.getTime() <= Date.now()
+    ? `The ${days}-day alert would be in the past. Please deselect it or choose a later expiry date.`
+    : null;
+}
+
+function getCustomAlertValidationError(
+  alertDate: Date,
+  expiryDate: Date | null
+): string | null {
+  if (alertDate.getTime() <= Date.now()) {
+    return "Please select a future alert date and time.";
+  }
+
+  if (expiryDate && isAfterCalendarDay(alertDate, expiryDate)) {
+    return "The alert cannot be after the expiry date.";
+  }
+
+  return null;
+}
+
 export default function AddReminderScreen() {
   const { preferences } = useAppPreferences();
   const { expiryDate: initialExpiryDate } = useLocalSearchParams<{
@@ -61,6 +91,8 @@ export default function AddReminderScreen() {
   const [selectedPresets, setSelectedPresets] = useState<number[]>(
     () => preferences.defaultAlertOffsets
   );
+  const [presetSelectionError, setPresetSelectionError] =
+    useState<string | null>(null);
 
   const [customAlerts, setCustomAlerts] = useState<
     { id: string; date: Date; enabled: boolean }[]
@@ -72,16 +104,51 @@ export default function AddReminderScreen() {
     date.setMinutes(date.getMinutes() + 1);
     return date;
   });
+  const [customAlertDateChanged, setCustomAlertDateChanged] = useState(false);
 
   const [showCustomDatePicker, setShowCustomDatePicker] = useState(false);
   const [showCustomTimePicker, setShowCustomTimePicker] = useState(false);
 
+  const invalidSelectedPreset = expiryDate
+    ? selectedPresets.find(
+        (days) => getPresetAlertValidationError(days, expiryDate) !== null
+      )
+    : undefined;
+  const presetAlertError =
+    invalidSelectedPreset !== undefined
+      ? getPresetAlertValidationError(invalidSelectedPreset, expiryDate)
+      : presetSelectionError;
+  const invalidSavedCustomAlert = customAlerts.find(
+    (alert) =>
+      alert.enabled &&
+      getCustomAlertValidationError(alert.date, expiryDate) !== null
+  );
+  const customAlertError = invalidSavedCustomAlert
+    ? getCustomAlertValidationError(
+        invalidSavedCustomAlert.date,
+        expiryDate
+      )
+    : customAlertDateChanged
+      ? getCustomAlertValidationError(customAlertDate, expiryDate)
+      : null;
+
   const togglePreset = (days: number) => {
-    setSelectedPresets((previous) =>
-      previous.includes(days)
-        ? previous.filter((item) => item !== days)
-        : [...previous, days]
-    );
+    if (selectedPresets.includes(days)) {
+      setSelectedPresets((previous) =>
+        previous.filter((item) => item !== days)
+      );
+      setPresetSelectionError(null);
+      return;
+    }
+
+    const error = getPresetAlertValidationError(days, expiryDate);
+    if (error) {
+      setPresetSelectionError(error);
+      return;
+    }
+
+    setSelectedPresets((previous) => [...previous, days]);
+    setPresetSelectionError(null);
   };
 
   const toggleCustomAlert = (id: string) => {
@@ -103,16 +170,8 @@ export default function AddReminderScreen() {
   const addCustomAlert = () => {
     if (!expiryDate) return;
 
-    if (customAlertDate.getTime() <= Date.now()) {
-      Alert.alert("Invalid date", "Please select a future alert date and time.");
-      return;
-    }
-
-    if (isAfterCalendarDay(customAlertDate, expiryDate)) {
-      Alert.alert(
-        "Invalid date",
-        "The alert cannot be after the expiry date."
-      );
+    if (getCustomAlertValidationError(customAlertDate, expiryDate)) {
+      setCustomAlertDateChanged(true);
       return;
     }
 
@@ -124,6 +183,7 @@ export default function AddReminderScreen() {
         enabled: true,
       },
     ]);
+    setCustomAlertDateChanged(false);
 
     const nextDate = new Date(customAlertDate);
     nextDate.setDate(nextDate.getDate() + 1);
@@ -188,41 +248,33 @@ export default function AddReminderScreen() {
       return;
     }
 
-    for (const alert of customAlerts) {
-      if (alert.enabled && isAfterCalendarDay(alert.date, expiryDate)) {
-        Alert.alert(
-          "Invalid alert",
-          "A custom alert cannot be after the expiry date."
-        );
-        return;
-      }
-    }
+    const customAlertsToSave = customAlertDateChanged
+      ? [
+          ...customAlerts,
+          {
+            id: `custom-${Crypto.randomUUID()}`,
+            date: new Date(customAlertDate),
+            enabled: true,
+          },
+        ]
+      : customAlerts;
 
-    const now = new Date();
-
-    // Ensure every selected preset alert is still in the future.
-    // Preset notifications are scheduled for 9:00 AM.
-    const pastPreset = selectedPresets.find((days) => {
-      const date = new Date(expiryDate);
-      date.setDate(date.getDate() - days);
-      date.setHours(9, 0, 0, 0);
-
-      return date.getTime() <= now.getTime();
-    });
-
-    if (pastPreset !== undefined) {
-      Alert.alert(
-        "Invalid preset alert",
-        `The ${pastPreset}-day alert would be in the past. Please deselect it or choose a later expiry date.`
-      );
+    const invalidCustomAlert = customAlertsToSave.find(
+      (alert) =>
+        alert.enabled &&
+        getCustomAlertValidationError(alert.date, expiryDate) !== null
+    );
+    if (invalidCustomAlert) {
       return;
     }
 
-    // Ensure custom alerts are still in the future.
-    if (customAlerts.some((alert) => alert.enabled && alert.date <= now)) {
-      Alert.alert(
-        "Invalid custom alert",
-        "One or more enabled custom alerts are in the past. Please update or remove them."
+    const pastPreset = selectedPresets.find(
+      (days) => getPresetAlertValidationError(days, expiryDate) !== null
+    );
+
+    if (pastPreset !== undefined) {
+      setPresetSelectionError(
+        getPresetAlertValidationError(pastPreset, expiryDate)
       );
       return;
     }
@@ -253,7 +305,7 @@ export default function AddReminderScreen() {
       });
 
       // Add custom alerts with their selected absolute dates.
-      customAlerts.forEach((alert) => {
+      customAlertsToSave.forEach((alert) => {
         alertsToSave.push({
           id: alert.id,
           reminderId,
@@ -458,7 +510,8 @@ export default function AddReminderScreen() {
 
               if (selectedDate) {
                 setExpiryDate(selectedDate);
-                }
+                setPresetSelectionError(null);
+              }
             }}
           />
         )}
@@ -495,7 +548,31 @@ export default function AddReminderScreen() {
           })}
         </View>
 
+        {presetAlertError && (
+          <View
+            accessibilityRole="alert"
+            style={styles.validationBanner}
+          >
+            <View style={styles.validationIcon}>
+              <Text style={styles.validationIconText}>!</Text>
+            </View>
+            <View style={styles.validationContent}>
+              <Text style={styles.validationTitle}>
+                Alert needs attention
+              </Text>
+              <Text style={styles.validationMessage}>
+                {presetAlertError}
+              </Text>
+            </View>
+          </View>
+        )}
+
         <Text style={styles.label}>Custom Alerts</Text>
+
+        <Text style={styles.alertDescription}>
+          A changed date or time is saved as an alert. Tap Add Custom Alert
+          to add another.
+        </Text>
 
         {customAlerts.map((alert) => (
           <View key={alert.id} style={styles.customAlertRow}>
@@ -556,6 +633,7 @@ export default function AddReminderScreen() {
                   selectedDate.getDate()
                 );
                 setCustomAlertDate(updated);
+                setCustomAlertDateChanged(true);
               }
             }}
           />
@@ -578,9 +656,29 @@ export default function AddReminderScreen() {
                   0
                 );
                 setCustomAlertDate(updated);
+                setCustomAlertDateChanged(true);
               }
             }}
           />
+        )}
+
+        {customAlertError && (
+          <View
+            accessibilityRole="alert"
+            style={styles.validationBanner}
+          >
+            <View style={styles.validationIcon}>
+              <Text style={styles.validationIconText}>!</Text>
+            </View>
+            <View style={styles.validationContent}>
+              <Text style={styles.validationTitle}>
+                Alert needs attention
+              </Text>
+              <Text style={styles.validationMessage}>
+                {customAlertError}
+              </Text>
+            </View>
+          </View>
         )}
 
         <Pressable
@@ -751,6 +849,50 @@ alertDescription: {
   color: "#777",
   fontSize: 13,
   marginBottom: 12,
+},
+
+validationBanner: {
+  flexDirection: "row",
+  alignItems: "flex-start",
+  backgroundColor: "#FFECEC",
+  borderLeftWidth: 4,
+  borderLeftColor: "#D32F2F",
+  borderRadius: 10,
+  padding: 12,
+  marginTop: 10,
+},
+
+validationIcon: {
+  width: 22,
+  height: 22,
+  borderRadius: 11,
+  backgroundColor: "#D32F2F",
+  alignItems: "center",
+  justifyContent: "center",
+},
+
+validationIconText: {
+  color: "#FFFFFF",
+  fontSize: 14,
+  fontWeight: "700",
+},
+
+validationContent: {
+  flex: 1,
+  marginLeft: 10,
+},
+
+validationTitle: {
+  color: "#B42318",
+  fontSize: 13,
+  fontWeight: "700",
+},
+
+validationMessage: {
+  color: "#5F2120",
+  fontSize: 13,
+  lineHeight: 18,
+  marginTop: 3,
 },
 
 presetContainer: {
