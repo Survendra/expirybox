@@ -29,7 +29,12 @@ type MergeResult = {
 
 type RestoreDependencies = {
   requestPermission: () => Promise<boolean>;
-  schedule: (name: string, date: Date, reminderId?: string) => Promise<string | null>;
+  schedule: (
+    name: string,
+    date: Date,
+    reminderId?: string,
+    alertType?: ReminderAlert["type"]
+  ) => Promise<string | null>;
   cancel: (notificationId: string) => Promise<void>;
   merge: (reminders: Reminder[]) => Promise<MergeResult>;
   now?: () => number;
@@ -472,7 +477,8 @@ export async function restoreNewReminders(
         notificationId = await dependencies.schedule(
           target.reminder.name,
           target.date,
-          target.reminder.id
+          target.reminder.id,
+          target.alert?.type
         );
       } catch (error) {
         console.error(

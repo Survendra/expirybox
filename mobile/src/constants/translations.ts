@@ -150,6 +150,7 @@ const hindiText: Record<string, string> = {
   "Scheduled reminder alerts have been canceled. Your reminders are unchanged.": "तय रिमाइंडर अलर्ट रद्द कर दिए गए हैं। आपके रिमाइंडर में बदलाव नहीं हुआ है।",
   "Permission required": "अनुमति आवश्यक",
   "Allow notifications in your device settings to turn reminder notifications on.": "रिमाइंडर सूचनाएं चालू करने के लिए डिवाइस सेटिंग में अनुमति दें।",
+  "Allow exact alarm access in Android settings to schedule alerts at the selected time.": "चुने गए समय पर अलर्ट शेड्यूल करने के लिए Android सेटिंग में सटीक अलार्म की अनुमति दें।",
   "Notifications enabled": "सूचनाएं चालू",
   "Future enabled reminder alerts have been scheduled.": "आने वाले चालू रिमाइंडर अलर्ट तय कर दिए गए हैं।",
   "Unable to update notifications": "सूचनाएं अपडेट नहीं हो सकीं",

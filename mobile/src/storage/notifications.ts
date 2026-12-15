@@ -3,7 +3,9 @@ import {
   AndroidImportance,
   cancelScheduledNotificationAsync,
   getAllScheduledNotificationsAsync,
+  getExactAlarmPermissionsAsync,
   getPermissionsAsync,
+  requestExactAlarmPermissionsAsync,
   requestPermissionsAsync,
   scheduleNotificationAsync,
   setNotificationChannelAsync,
@@ -48,6 +50,21 @@ export async function requestNotificationPermission() {
   return true;
 }
 
+export async function requestExactAlarmPermission(): Promise<boolean> {
+  if (Platform.OS !== "android") {
+    return true;
+  }
+
+  const currentPermission = await getExactAlarmPermissionsAsync();
+
+  if (currentPermission.granted) {
+    return true;
+  }
+
+  const requestedPermission = await requestExactAlarmPermissionsAsync();
+  return requestedPermission.granted;
+}
+
 /**
  * Schedule one individual alert for a reminder.
  * Each alert receives its own notification ID.
@@ -55,7 +72,8 @@ export async function requestNotificationPermission() {
 export async function scheduleReminderAlertNotification(
   name: string,
   alertDate: Date,
-  reminderId: string
+  reminderId: string,
+  alertType: ReminderAlert["type"] = "preset"
 ): Promise<string | null> {
   if (
     !(alertDate instanceof Date) ||
@@ -78,6 +96,13 @@ export async function scheduleReminderAlertNotification(
     return null;
   }
 
+  const exactAlarmPermissionGranted =
+    await requestExactAlarmPermission();
+
+  if (!exactAlarmPermissionGranted) {
+    return null;
+  }
+
   const notificationId = await scheduleNotificationAsync({
     content: {
       title: preferences.language === "hi"
@@ -94,7 +119,12 @@ export async function scheduleReminderAlertNotification(
       type: SchedulableTriggerInputTypes.DATE,
       date: alertDate,
       ...(Platform.OS === "android"
-        ? { channelId: REMINDER_CHANNEL_ID }
+        ? {
+            channelId: REMINDER_CHANNEL_ID,
+            ...(alertType === "custom"
+              ? { delivery: "alarmClock" as const }
+              : {}),
+          }
         : {}),
     },
   });
@@ -128,10 +158,33 @@ export async function rescheduleEnabledReminderNotifications(): Promise<{
     return { scheduled: 0, unavailable: 0 };
   }
 
+  const reminders = await getReminders();
+  const hasFutureEnabledAlerts = reminders.some((reminder) =>
+    (reminder.alerts ?? []).some((alert) => {
+      const alertDate = new Date(alert.scheduledDate);
+      return (
+        alert.enabled &&
+        Number.isFinite(alertDate.getTime()) &&
+        alertDate.getTime() > Date.now()
+      );
+    })
+  );
+
   const permissionGranted = await requestNotificationPermission();
 
   if (!permissionGranted) {
     throw new Error("Notification permission is required to schedule alerts.");
+  }
+
+  if (hasFutureEnabledAlerts) {
+    const exactAlarmPermissionGranted =
+      await requestExactAlarmPermission();
+
+    if (!exactAlarmPermissionGranted) {
+      throw new Error(
+        "Allow exact alarm access in Android settings to schedule alerts at the selected time."
+      );
+    }
   }
 
   await cancelScheduledReminderNotifications();
@@ -141,8 +194,6 @@ export async function rescheduleEnabledReminderNotifications(): Promise<{
   let notificationsUnavailable = 0;
 
   try {
-    const reminders = await getReminders();
-
     for (const reminder of reminders) {
       const alerts = reminder.alerts ?? [];
       if (alerts.length === 0) continue;
@@ -162,7 +213,8 @@ export async function rescheduleEnabledReminderNotifications(): Promise<{
             notificationId = await scheduleReminderAlertNotification(
               reminder.name,
               alertDate,
-              reminder.id
+              reminder.id,
+              alert.type
             ) ?? undefined;
           } catch (error) {
             console.error(
@@ -242,7 +294,8 @@ function formatReminderDateTime(date: Date): string {
 export async function scheduleReminderNotification(
   name: string,
   reminderDate: Date,
-  reminderId?: string
+  reminderId?: string,
+  alertType: ReminderAlert["type"] = "preset"
 ) {
   if (!reminderId) {
     console.warn("Reminder ID is required to schedule a notification.");
@@ -252,7 +305,8 @@ export async function scheduleReminderNotification(
   return scheduleReminderAlertNotification(
     name,
     reminderDate,
-    reminderId
+    reminderId,
+    alertType
   );
 }
 

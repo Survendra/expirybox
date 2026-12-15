@@ -14,6 +14,7 @@ import {
 } from "./backup-domain";
 import {
   cancelReminderNotification,
+  requestExactAlarmPermission,
   requestNotificationPermission,
   scheduleReminderAlertNotification,
 } from "./notifications";
@@ -106,13 +107,24 @@ export async function restoreBackup(): Promise<RestoreBackupResult> {
     backup.reminders,
     existingReminders,
     {
-      requestPermission: requestNotificationPermission,
-      schedule: (name, date, reminderId) => {
+      requestPermission: async () => {
+        const notificationPermissionGranted =
+          await requestNotificationPermission();
+
+        return notificationPermissionGranted &&
+          await requestExactAlarmPermission();
+      },
+      schedule: (name, date, reminderId, alertType) => {
         if (!reminderId) {
           throw new Error("Reminder ID is required to schedule a notification.");
         }
 
-        return scheduleReminderAlertNotification(name, date, reminderId);
+        return scheduleReminderAlertNotification(
+          name,
+          date,
+          reminderId,
+          alertType
+        );
       },
       cancel: cancelReminderNotification,
       merge: mergeReminders,

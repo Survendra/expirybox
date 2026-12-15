@@ -41,6 +41,7 @@ export default function SettingsScreen() {
   >(null);
   const working = backupOperation !== null;
   const [preferenceBusy, setPreferenceBusy] = useState(false);
+  const [notificationBusy, setNotificationBusy] = useState(false);
   const [biometricEnabled, setBiometricEnabled] = useState(false);
   const [biometricLoading, setBiometricLoading] = useState(true);
   const [biometricLoadError, setBiometricLoadError] = useState(false);
@@ -73,9 +74,10 @@ export default function SettingsScreen() {
   }, []);
 
   const handleNotificationToggle = async () => {
-    if (preferenceBusy || working) return;
+    if (preferenceBusy || notificationBusy || working) return;
 
     setPreferenceBusy(true);
+    setNotificationBusy(true);
 
     try {
       if (preferences.notificationsEnabled) {
@@ -124,6 +126,7 @@ export default function SettingsScreen() {
       );
     } finally {
       setPreferenceBusy(false);
+      setNotificationBusy(false);
     }
   };
 
@@ -463,7 +466,7 @@ export default function SettingsScreen() {
                 {preferences.notificationsEnabled ? "Enabled" : "Disabled"}
               </Text>
               <Text style={styles.toggleDescription}>
-                {preferenceBusy
+                {notificationBusy
                   ? "Updating notifications..."
                   : "Schedule alerts for enabled reminders."}
               </Text>
@@ -472,7 +475,7 @@ export default function SettingsScreen() {
               style={[
                 styles.toggle,
                 preferences.notificationsEnabled && styles.toggleActive,
-                (preferenceBusy || working) && styles.disabledButton,
+                (notificationBusy || working) && styles.disabledButton,
               ]}
               onPress={() => void handleNotificationToggle()}
               disabled={preferenceBusy || working}

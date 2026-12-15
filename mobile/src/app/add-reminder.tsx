@@ -7,7 +7,12 @@ import { useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { saveReminder, type ReminderAlert } from "@/storage/reminders";
-import { scheduleReminderAlertNotification, cancelReminderNotifications, } from "@/storage/notifications";
+import {
+  cancelReminderNotifications,
+  requestExactAlarmPermission,
+  requestNotificationPermission,
+  scheduleReminderAlertNotification,
+} from "@/storage/notifications";
 import { isAfterCalendarDay } from "@/storage/backup-domain";
 import { useAppPreferences } from "@/components/app-preferences-provider";
 import {
@@ -260,16 +265,36 @@ export default function AddReminderScreen() {
 
       // Schedule each enabled alert independently.
       const finalAlerts: ReminderAlert[] = [];
+      let alertsCanBeScheduled = preferences.notificationsEnabled;
+
+      if (
+        alertsCanBeScheduled &&
+        alertsToSave.some((alert) => alert.enabled)
+      ) {
+        try {
+          alertsCanBeScheduled = await requestNotificationPermission();
+          if (alertsCanBeScheduled) {
+            alertsCanBeScheduled = await requestExactAlarmPermission();
+          }
+        } catch (error) {
+          console.error(
+            "Unable to request reminder notification permissions:",
+            error
+          );
+          alertsCanBeScheduled = false;
+        }
+      }
 
       for (const alert of alertsToSave) {
         let notificationId: string | undefined;
 
-        if (alert.enabled) {
+        if (alert.enabled && alertsCanBeScheduled) {
           try {
             notificationId = await scheduleReminderAlertNotification(
               name.trim(),
               new Date(alert.scheduledDate),
-              reminderId
+              reminderId,
+              alert.type
             ) ?? undefined;
           } catch (error) {
             console.error(
@@ -277,7 +302,9 @@ export default function AddReminderScreen() {
               error
             );
           }
+        }
 
+        if (alert.enabled) {
           if (notificationId) {
             scheduledNotificationIds.push(notificationId);
           } else {

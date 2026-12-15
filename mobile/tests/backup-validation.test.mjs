@@ -248,6 +248,7 @@ test("restore reschedules notifications and keeps existing IDs unchanged", async
 
 test("restore accepts and schedules legacy-formatted alert dates", async () => {
   let scheduledDate;
+  let scheduledAlertType;
   const legacyReminder = {
     ...futureReminder,
     id: "legacy-alert",
@@ -267,8 +268,9 @@ test("restore accepts and schedules legacy-formatted alert dates", async () => {
     {
       now: () => new Date(2030, 0, 1, 8).getTime(),
       requestPermission: async () => true,
-      schedule: async (_name, date) => {
+      schedule: async (_name, date, _reminderId, alertType) => {
         scheduledDate = date;
+        scheduledAlertType = alertType;
         return "legacy-notification";
       },
       cancel: async () => {},
@@ -281,6 +283,7 @@ test("restore accepts and schedules legacy-formatted alert dates", async () => {
   assert.equal(scheduledDate.getDate(), 5);
   assert.equal(scheduledDate.getHours(), 9);
   assert.equal(scheduledDate.getMinutes(), 30);
+  assert.equal(scheduledAlertType, "custom");
 });
 
 test("restore imports data when notification permission is denied", async () => {

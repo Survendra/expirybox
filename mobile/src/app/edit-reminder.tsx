@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import DateTimePicker from "@react-native-community/datetimepicker";
 
+import { useAppPreferences } from "@/components/app-preferences-provider";
 import { isAfterCalendarDay } from "@/storage/backup-domain";
 import {
   AppAlert as Alert,
@@ -26,6 +27,8 @@ import {
 import {
   scheduleReminderAlertNotification,
   cancelReminderNotifications,
+  requestExactAlarmPermission,
+  requestNotificationPermission,
 } from "@/storage/notifications";
 
 const categories = [
@@ -67,6 +70,7 @@ function parseDate(dateString: string): Date {
 }
 
 export default function EditReminderScreen() {
+  const { preferences } = useAppPreferences();
   const { id } = useLocalSearchParams<{ id: string }>();
 
   const [reminder, setReminder] = useState<Reminder | undefined>();
@@ -236,16 +240,36 @@ export default function EditReminderScreen() {
 
     try {
       const finalAlerts: ReminderAlert[] = [];
+      let alertsCanBeScheduled = preferences.notificationsEnabled;
+
+      if (
+        alertsCanBeScheduled &&
+        updatedAlerts.some((alert) => alert.enabled)
+      ) {
+        try {
+          alertsCanBeScheduled = await requestNotificationPermission();
+          if (alertsCanBeScheduled) {
+            alertsCanBeScheduled = await requestExactAlarmPermission();
+          }
+        } catch (error) {
+          console.error(
+            "Unable to request reminder notification permissions:",
+            error
+          );
+          alertsCanBeScheduled = false;
+        }
+      }
 
       for (const alert of updatedAlerts) {
         let notificationId: string | undefined;
 
-        if (alert.enabled) {
+        if (alert.enabled && alertsCanBeScheduled) {
           try {
             notificationId = await scheduleReminderAlertNotification(
               trimmedName,
               new Date(alert.scheduledDate),
-              reminder.id
+              reminder.id,
+              alert.type
             ) ?? undefined;
           } catch (error) {
             console.error(
@@ -253,7 +277,9 @@ export default function EditReminderScreen() {
               error
             );
           }
+        }
 
+        if (alert.enabled) {
           if (notificationId) {
             newNotificationIds.push(notificationId);
           } else {

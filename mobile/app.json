@@ -12,6 +12,7 @@
     },
     "android": {
       "package": "com.survendra.expirybox",
+      "permissions": ["android.permission.SCHEDULE_EXACT_ALARM"],
       "adaptiveIcon": {
         "backgroundColor": "#25105C",
         "foregroundImage": "./assets/images/android-icon-foreground-safe.png",
