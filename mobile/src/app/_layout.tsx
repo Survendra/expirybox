@@ -40,7 +40,7 @@ export default function RootLayout() {
   const router = useRouter();
   const navigationState = useRootNavigationState();
 
-  const [securityReady, setSecurityReady] = useState(false);
+  const [securityReady, setSecurityReady] = useState(Platform.OS === 'web');
 
   const biometricEnabled = useRef(false);
   const securityReadyRef = useRef(false);
@@ -100,6 +100,16 @@ export default function RootLayout() {
 
     initializeSecurity();
   }, [navigationState?.key, router]);
+
+  useEffect(() => {
+    if (!securityReady) return;
+
+    if (Platform.OS !== 'web') {
+      SplashScreen.hideAsync().catch((error) => {
+        console.warn('Unable to hide native splash screen:', error);
+      });
+    }
+  }, [securityReady]);
 
   // Handle notification taps, including when the app was closed.
   useEffect(() => {
