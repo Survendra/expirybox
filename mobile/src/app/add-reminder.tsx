@@ -330,11 +330,8 @@ export default function AddReminderScreen() {
           if (alertsCanBeScheduled) {
             alertsCanBeScheduled = await requestExactAlarmPermission();
           }
-        } catch (error) {
-          console.error(
-            "Unable to request reminder notification permissions:",
-            error
-          );
+        } catch {
+          console.error("Unable to request reminder notification permissions.");
           alertsCanBeScheduled = false;
         }
       }
@@ -350,11 +347,8 @@ export default function AddReminderScreen() {
               reminderId,
               alert.type
             ) ?? undefined;
-          } catch (error) {
-            console.error(
-              `Failed to schedule alert "${alert.id}" for reminder "${reminderId}":`,
-              error
-            );
+          } catch {
+            console.error("Failed to schedule a reminder alert.");
           }
         }
 
@@ -402,11 +396,11 @@ export default function AddReminderScreen() {
           },
         ]
       );
-    } catch (error) {
+    } catch {
       const failedCancellations =
         await cancelReminderNotifications(scheduledNotificationIds);
 
-      console.error("Failed to save reminder:", error);
+      console.error("Failed to save reminder.");
 
       Alert.alert(
         "Error",

@@ -6,6 +6,7 @@ import * as Crypto from "expo-crypto";
 const DATABASE_NAME = "expirybox.db";
 const ENCRYPTION_KEY_NAME = "expirybox_database_key";
 const ALERT_MIGRATION_KEY = "multiple_alerts_migration_v1";
+const DATABASE_KEY_PATTERN = /^[0-9a-f]{64}$/i;
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
@@ -18,12 +19,24 @@ function bytesToHex(bytes: Uint8Array): string {
 async function getEncryptionKey(): Promise<string> {
   let key = await SecureStore.getItemAsync(ENCRYPTION_KEY_NAME);
 
-  if (key) return key;
+  if (key) {
+    if (!DATABASE_KEY_PATTERN.test(key)) {
+      throw new Error("The stored database encryption key is invalid.");
+    }
+
+    return key.toLowerCase();
+  }
 
   const randomBytes = await Crypto.getRandomBytesAsync(32);
   key = bytesToHex(randomBytes);
 
-  await SecureStore.setItemAsync(ENCRYPTION_KEY_NAME, key);
+  if (!DATABASE_KEY_PATTERN.test(key)) {
+    throw new Error("Unable to generate a valid database encryption key.");
+  }
+
+  await SecureStore.setItemAsync(ENCRYPTION_KEY_NAME, key, {
+    keychainAccessible: SecureStore.WHEN_UNLOCKED,
+  });
 
   const verifiedKey = await SecureStore.getItemAsync(
     ENCRYPTION_KEY_NAME
@@ -107,7 +120,11 @@ async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
 
     const key = await getEncryptionKey();
 
-    await db.execAsync(`PRAGMA key = "x'${key}'"`);
+    if (!DATABASE_KEY_PATTERN.test(key)) {
+      throw new Error("The database encryption key is invalid.");
+    }
+
+    await db.execAsync(`PRAGMA key = "x'${key.toLowerCase()}'"`);
 
     await db.getFirstAsync("SELECT count(*) FROM sqlite_master");
 

@@ -114,8 +114,8 @@ export default function HomeScreen() {
 
         setReminders(sortedReminders);
         setFilter(getMostRelevantReminderFilter(sortedReminders));
-      } catch (error) {
-        console.error("Failed to load reminders:", error);
+      } catch {
+        console.error("Failed to load reminders.");
         if (isActive()) setLoadError(true);
       } finally {
         if (isActive()) setLoading(false);

@@ -161,8 +161,8 @@ export default function AllRemindersScreen() {
         });
 
         setReminders(sorted);
-      } catch (error) {
-        console.error("Failed to load reminders:", error);
+      } catch {
+        console.error("Failed to load reminders.");
         if (isActive()) setLoadError(true);
       } finally {
         if (isActive()) setLoading(false);

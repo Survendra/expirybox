@@ -135,9 +135,9 @@ export default function EditReminderScreen() {
 
         setExpiryDate(parseDate(data.expiryDate));
         setAlerts(data.alerts ?? []);
-      } catch (error) {
+      } catch {
         if (!active) return;
-        console.error("Failed to load reminder:", error);
+        console.error("Failed to load reminder.");
         setLoadError(true);
       }
     };
@@ -253,11 +253,8 @@ export default function EditReminderScreen() {
           if (alertsCanBeScheduled) {
             alertsCanBeScheduled = await requestExactAlarmPermission();
           }
-        } catch (error) {
-          console.error(
-            "Unable to request reminder notification permissions:",
-            error
-          );
+        } catch {
+          console.error("Unable to request reminder notification permissions.");
           alertsCanBeScheduled = false;
         }
       }
@@ -273,11 +270,8 @@ export default function EditReminderScreen() {
               reminder.id,
               alert.type
             ) ?? undefined;
-          } catch (error) {
-            console.error(
-              `Failed to schedule alert "${alert.id}" for reminder "${reminder.id}":`,
-              error
-            );
+          } catch {
+            console.error("Failed to schedule a reminder alert.");
           }
         }
 
@@ -341,8 +335,8 @@ export default function EditReminderScreen() {
           },
         ]
       );
-    } catch (error) {
-      console.error("Failed to update reminder:", error);
+    } catch {
+      console.error("Failed to update reminder.");
 
       // Keep the old notifications active if the update fails.
       const failedCancellations =

@@ -192,7 +192,17 @@ async function migrateLegacyStorage(
     MIGRATION_KEY
   );
 
-  if (migration?.value === "complete") return;
+  if (migration?.value === "complete") {
+    try {
+      await AsyncStorage.removeItem(LEGACY_STORAGE_KEY);
+    } catch {
+      throw new Error(
+        "Reminder data was migrated, but its plaintext legacy copy could not be removed. Please restart the app to retry cleanup."
+      );
+    }
+
+    return;
+  }
 
   const legacyData = await AsyncStorage.getItem(LEGACY_STORAGE_KEY);
   let reminders: Reminder[] = [];
@@ -255,7 +265,13 @@ async function migrateLegacyStorage(
     );
   });
 
-  // Original AsyncStorage data is deliberately retained.
+  try {
+    await AsyncStorage.removeItem(LEGACY_STORAGE_KEY);
+  } catch {
+    throw new Error(
+      "Reminder data was migrated, but its plaintext legacy copy could not be removed. Please restart the app to retry cleanup."
+    );
+  }
 }
 
 async function migrateReminderDateFormat(

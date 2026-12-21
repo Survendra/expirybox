@@ -8,10 +8,12 @@
     "scheme": "expirybox",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "bundleIdentifier": "com.survendra.expirybox",
       "icon": "./assets/expo.icon"
     },
     "android": {
       "package": "com.survendra.expirybox",
+      "allowBackup": false,
       "permissions": ["android.permission.SCHEDULE_EXACT_ALARM"],
       "adaptiveIcon": {
         "backgroundColor": "#25105C",

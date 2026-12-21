@@ -142,8 +142,8 @@ export default function ReminderDetailsScreen() {
       try {
         const data = await getReminderById(id);
         if (isActive()) setReminder(data);
-      } catch (error) {
-        console.error("Failed to load reminder:", error);
+      } catch {
+        console.error("Failed to load reminder.");
         if (isActive()) setLoadError(true);
       } finally {
         if (isActive()) setLoading(false);
@@ -390,10 +390,7 @@ export default function ReminderDetailsScreen() {
                         ]
                       );
                     } catch (error) {
-                      console.error(
-                        "Failed to delete reminder:",
-                        error
-                      );
+                      console.error("Failed to delete reminder.");
                       setDeleting(false);
 
                       Alert.alert(

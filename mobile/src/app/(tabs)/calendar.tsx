@@ -130,8 +130,8 @@ export default function CalendarScreen() {
         const data = await getReminders();
 
         if (isActive()) setReminders(data);
-      } catch (error) {
-        console.error("Failed to load calendar reminders:", error);
+      } catch {
+        console.error("Failed to load calendar reminders.");
         if (isActive()) setLoadError(true);
       } finally {
         if (isActive()) setLoading(false);

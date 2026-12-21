@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  MAX_BACKUP_JSON_LENGTH,
   createBackupData,
   isValidReminder,
   parseStoredReminders,
@@ -189,6 +190,50 @@ test("rejects duplicate IDs, unsupported versions, and invalid JSON", () => {
     /valid ExpiryBox backup/
   );
   assert.throws(() => parseBackupJson("{"), /invalid JSON/);
+});
+
+test("rejects backups exceeding the file and field size limits", () => {
+  assert.throws(
+    () => parseBackupJson(" ".repeat(MAX_BACKUP_JSON_LENGTH + 1)),
+    /too large/
+  );
+  assert.throws(
+    () =>
+      parseBackupJson(
+        JSON.stringify(createBackup([
+          { ...validReminder, name: "x".repeat(1_025) },
+        ]))
+      ),
+    /valid ExpiryBox backup/
+  );
+});
+
+test("rejects backups with too many reminders or alerts", () => {
+  assert.throws(
+    () =>
+      parseBackupJson(
+        JSON.stringify(createBackup(Array.from(
+          { length: 10_001 },
+          (_, index) => ({ ...validReminder, id: `reminder-${index}` })
+        )))
+      ),
+    /valid ExpiryBox backup/
+  );
+
+  const alerts = Array.from({ length: 101 }, (_, index) => ({
+    id: `alert-${index}`,
+    reminderId: validReminder.id,
+    type: "custom",
+    scheduledDate: "2027-01-08T09:00:00.000Z",
+    enabled: true,
+  }));
+  assert.throws(
+    () =>
+      parseBackupJson(
+        JSON.stringify(createBackup([{ ...validReminder, alerts }]))
+      ),
+    /valid ExpiryBox backup/
+  );
 });
 
 test("restore selection skips existing IDs and drops old notification IDs", () => {

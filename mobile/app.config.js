@@ -16,6 +16,13 @@ module.exports = ({ config }) => {
         : 'com.survendra.expirybox',
     },
 
+    ios: {
+      ...appJson.expo.ios,
+      bundleIdentifier: isQA
+        ? 'com.survendra.expirybox.qa'
+        : 'com.survendra.expirybox',
+    },
+
     updates: {
       url: 'https://u.expo.dev/b5347908-dec6-4f9f-be4c-66861a0f2361',
     },

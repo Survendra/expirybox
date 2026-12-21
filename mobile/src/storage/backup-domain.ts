@@ -5,6 +5,15 @@ const REMINDER_DATE_PATTERN =
   /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})$/;
 const APP_NAME = "ExpiryBox";
 const BACKUP_VERSION = 2;
+export const MAX_BACKUP_JSON_LENGTH = 5 * 1024 * 1024;
+const MAX_BACKUP_REMINDERS = 10_000;
+const MAX_ALERTS_PER_REMINDER = 100;
+const MAX_TOTAL_BACKUP_ALERTS = 20_000;
+const MAX_REMINDER_ID_LENGTH = 256;
+const MAX_REMINDER_NAME_LENGTH = 1_024;
+const MAX_CATEGORY_LENGTH = 128;
+const MAX_ALERT_ID_LENGTH = 256;
+const MAX_NOTIFICATION_ID_LENGTH = 1_024;
 
 export type BackupData = {
   app: string;
@@ -315,7 +324,35 @@ export function createBackupData(
   };
 }
 
+function isValidBackupReminder(value: unknown): value is Reminder {
+  if (!isValidReminder(value)) {
+    return false;
+  }
+
+  return (
+    value.id.length <= MAX_REMINDER_ID_LENGTH &&
+    value.name.length <= MAX_REMINDER_NAME_LENGTH &&
+    value.category.length <= MAX_CATEGORY_LENGTH &&
+    (value.reminderDate === undefined || value.reminderDate.length <= 16) &&
+    (value.notificationId === undefined ||
+      value.notificationId.length <= MAX_NOTIFICATION_ID_LENGTH) &&
+    (value.alerts === undefined ||
+      (value.alerts.length <= MAX_ALERTS_PER_REMINDER &&
+        value.alerts.every(
+          (alert) =>
+            alert.id.length <= MAX_ALERT_ID_LENGTH &&
+            alert.scheduledDate.length <= 64 &&
+            (alert.notificationId === undefined ||
+              alert.notificationId.length <= MAX_NOTIFICATION_ID_LENGTH)
+        )))
+  );
+}
+
 export function parseBackupJson(json: string): BackupData {
+  if (json.length > MAX_BACKUP_JSON_LENGTH) {
+    throw new Error("The selected backup file is too large.");
+  }
+
   let data: unknown;
 
   try {
@@ -332,15 +369,26 @@ export function parseBackupJson(json: string): BackupData {
     data.app !== APP_NAME ||
     (data.version !== 1 && data.version !== BACKUP_VERSION) ||
     typeof data.exportedAt !== "string" ||
+    data.exportedAt.length > 32 ||
     !Number.isFinite(Date.parse(data.exportedAt)) ||
     new Date(data.exportedAt).toISOString() !== data.exportedAt ||
     !Array.isArray(data.reminders) ||
-    !data.reminders.every(isValidReminder)
+    data.reminders.length > MAX_BACKUP_REMINDERS ||
+    !data.reminders.every(isValidBackupReminder)
   ) {
     throw new Error("This is not a valid ExpiryBox backup.");
   }
 
   const reminders = data.reminders;
+  const totalAlerts = reminders.reduce(
+    (total, reminder) => total + (reminder.alerts?.length ?? 0),
+    0
+  );
+
+  if (totalAlerts > MAX_TOTAL_BACKUP_ALERTS) {
+    throw new Error("The backup contains too many reminder alerts.");
+  }
+
   const ids = reminders.map((reminder) => reminder.id);
 
   if (new Set(ids).size !== ids.length) {
@@ -383,12 +431,9 @@ async function cancelScheduledNotifications(
   for (const notificationId of notificationIds) {
     try {
       await cancel(notificationId);
-    } catch (error) {
+    } catch {
       failures += 1;
-      console.error(
-        "Failed to clean up a scheduled restore notification:",
-        error
-      );
+      console.error("Failed to clean up a scheduled restore notification.");
     }
   }
 
@@ -480,11 +525,8 @@ export async function restoreNewReminders(
           target.reminder.id,
           target.alert?.type
         );
-      } catch (error) {
-        console.error(
-          `Failed to schedule a restored alert for "${target.reminder.id}":`,
-          error
-        );
+      } catch {
+        console.error("Failed to schedule a restored reminder alert.");
         notificationsUnavailable += 1;
         continue;
       }
@@ -549,9 +591,7 @@ export async function restoreNewReminders(
     );
 
     if (cleanupFailures > 0) {
-      console.error(
-        `Restore rollback could not cancel ${cleanupFailures} notification(s).`
-      );
+      console.error("Restore rollback could not cancel every notification.");
 
       const message =
         error instanceof Error ? error.message : "Backup restore failed.";

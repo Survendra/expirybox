@@ -22,6 +22,20 @@ import {
 } from "./reminders";
 
 const REMINDER_CHANNEL_ID = "expirybox-reminders";
+const LEGACY_EN_NOTIFICATION_BODY = 'Your reminder "';
+const LEGACY_HI_NOTIFICATION_BODY = 'आपका रिमाइंडर "';
+
+function getPrivateReminderContent(language: "en" | "hi") {
+  return language === "hi"
+    ? {
+        title: "ExpiryBox रिमाइंडर 🔔",
+        body: "आपका एक रिमाइंडर जल्द आने वाला है।",
+      }
+    : {
+        title: "ExpiryBox Reminder 🔔",
+        body: "You have a reminder coming up.",
+      };
+}
 
 setNotificationHandler({
   handleNotification: async () => ({
@@ -70,7 +84,7 @@ export async function requestExactAlarmPermission(): Promise<boolean> {
  * Each alert receives its own notification ID.
  */
 export async function scheduleReminderAlertNotification(
-  name: string,
+  _name: string,
   alertDate: Date,
   reminderId: string,
   alertType: ReminderAlert["type"] = "preset"
@@ -105,12 +119,7 @@ export async function scheduleReminderAlertNotification(
 
   const notificationId = await scheduleNotificationAsync({
     content: {
-      title: preferences.language === "hi"
-        ? "ExpiryBox रिमाइंडर 🔔"
-        : "ExpiryBox Reminder 🔔",
-      body: preferences.language === "hi"
-        ? `आपका रिमाइंडर "${name}" जल्द आने वाला है।`
-        : `Your reminder "${name}" is coming up.`,
+      ...getPrivateReminderContent(preferences.language),
       data: {
         reminderId,
       },
@@ -130,6 +139,121 @@ export async function scheduleReminderAlertNotification(
   });
 
   return notificationId;
+}
+
+export async function sanitizeScheduledReminderNotifications(): Promise<void> {
+  const scheduled = await getAllScheduledNotificationsAsync();
+  const legacyNotifications = scheduled.filter((notification) => {
+    const body = notification.content.body;
+    return (
+      typeof notification.content.data?.reminderId === "string" &&
+      typeof body === "string" &&
+      (body.includes(LEGACY_EN_NOTIFICATION_BODY) ||
+        body.includes(LEGACY_HI_NOTIFICATION_BODY))
+    );
+  });
+
+  if (legacyNotifications.length === 0) return;
+
+  const legacyIds = new Set(
+    legacyNotifications.map((notification) => notification.identifier)
+  );
+  const reminders = await getReminders();
+  const preferences = await getAppPreferences();
+  const notificationsAllowed =
+    preferences.notificationsEnabled &&
+    (await getPermissionsAsync()).status === "granted";
+  const exactAlarmAllowed =
+    Platform.OS === "android" &&
+    (await getExactAlarmPermissionsAsync()).granted;
+  const legacyIdsHandled = new Set<string>();
+
+  if (Platform.OS === "android" && notificationsAllowed) {
+    await setNotificationChannelAsync(REMINDER_CHANNEL_ID, {
+      name: "ExpiryBox reminders",
+      importance: AndroidImportance.DEFAULT,
+    });
+  }
+
+  for (const reminder of reminders) {
+    let updated = false;
+    const alerts: ReminderAlert[] = [];
+
+    for (const alert of reminder.alerts ?? []) {
+      if (!alert.notificationId || !legacyIds.has(alert.notificationId)) {
+        alerts.push(alert);
+        continue;
+      }
+
+      const oldId = alert.notificationId;
+      legacyIdsHandled.add(oldId);
+      let replacementId: string | undefined;
+
+      try {
+        await cancelScheduledNotificationAsync(oldId);
+      } catch {
+        console.warn("Unable to remove a reminder notification.");
+        alerts.push(alert);
+        continue;
+      }
+
+      const date = new Date(alert.scheduledDate);
+      if (
+        notificationsAllowed &&
+        alert.enabled &&
+        Number.isFinite(date.getTime()) &&
+        date.getTime() > Date.now()
+      ) {
+        try {
+          replacementId = await scheduleNotificationAsync({
+            content: {
+              ...getPrivateReminderContent(preferences.language),
+              data: { reminderId: reminder.id },
+            },
+            trigger: {
+              type: SchedulableTriggerInputTypes.DATE,
+              date,
+              ...(Platform.OS === "android"
+                ? {
+                    channelId: REMINDER_CHANNEL_ID,
+                    ...(alert.type === "custom" && exactAlarmAllowed
+                      ? { delivery: "alarmClock" as const }
+                      : {}),
+                  }
+                : {}),
+            },
+          });
+        } catch {
+          console.error("Unable to update a reminder notification.");
+        }
+      }
+
+      updated = true;
+      alerts.push({ ...alert, notificationId: replacementId });
+    }
+
+    if (!updated) continue;
+
+    const firstEnabled = alerts.find((alert) => alert.enabled);
+    await updateReminder({
+      ...reminder,
+      reminderDate: firstEnabled
+        ? formatReminderDateTime(new Date(firstEnabled.scheduledDate))
+        : undefined,
+      notificationId: firstEnabled?.notificationId,
+      alerts,
+    });
+  }
+
+  for (const notification of legacyNotifications) {
+    if (legacyIdsHandled.has(notification.identifier)) continue;
+
+    try {
+      await cancelScheduledNotificationAsync(notification.identifier);
+    } catch {
+      console.warn("Unable to remove an unlinked reminder notification.");
+    }
+  }
 }
 
 export async function cancelScheduledReminderNotifications(): Promise<void> {
@@ -216,11 +340,8 @@ export async function rescheduleEnabledReminderNotifications(): Promise<{
               reminder.id,
               alert.type
             ) ?? undefined;
-          } catch (error) {
-            console.error(
-              `Failed to schedule alert "${alert.id}" for reminder "${reminder.id}":`,
-              error
-            );
+          } catch {
+            console.error("Failed to schedule a reminder alert.");
           }
 
           if (!notificationId) {
@@ -256,8 +377,8 @@ export async function rescheduleEnabledReminderNotifications(): Promise<{
         await cancelReminderNotifications(newlyScheduledIds);
       cleanupIncomplete = failedCancellations.length > 0;
       await clearReminderNotificationIds();
-    } catch (cleanupError) {
-      console.error("Notification reschedule cleanup failed:", cleanupError);
+    } catch {
+      console.error("Notification reschedule cleanup failed.");
       cleanupIncomplete = true;
     }
 
@@ -336,8 +457,8 @@ export async function cancelReminderNotifications(
       try {
         await cancelScheduledNotificationAsync(id);
         return null;
-      } catch (error) {
-        console.warn(`Could not cancel notification ${id}:`, error);
+      } catch {
+        console.warn("Could not cancel a reminder notification.");
         return id;
       }
     })

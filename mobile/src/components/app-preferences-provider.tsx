@@ -58,18 +58,15 @@ export function AppPreferencesProvider({
             : savedPreferences.appearance
         );
       })
-      .catch(async (error) => {
-        console.error("Failed to load app preferences:", error);
+      .catch(async () => {
+        console.error("Failed to load app preferences.");
         setActiveLanguage("en");
         Appearance.setColorScheme("auto");
 
         try {
           await AsyncStorage.removeItem(APP_PREFERENCES_KEY);
-        } catch (removeError) {
-          console.error(
-            "Failed to reset corrupted app preferences:",
-            removeError
-          );
+        } catch {
+          console.error("Failed to reset corrupted app preferences.");
         }
       })
       .finally(() => {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  DeviceEventEmitter,
   StyleSheet,
   ActivityIndicator,
 } from "react-native";
@@ -32,17 +33,21 @@ export default function LockScreen() {
       .then((status) => {
         if (!active) return;
 
-        setAvailable(status.ready);
+        setAvailable(
+          status.ready || status.deviceCredentialAvailable
+        );
 
         if (!status.ready) {
           setMessage(
-            "Biometric authentication is unavailable. Set up fingerprint or face authentication in your device settings."
+            status.deviceCredentialAvailable
+              ? "Biometrics are unavailable. Use your device passcode to unlock ExpiryBox."
+              : "Set up biometrics or a device passcode in your device settings, then try again."
           );
         }
       })
-      .catch((error) => {
+      .catch(() => {
         if (!active) return;
-        console.error("Unable to check biometric availability:", error);
+        console.error("Unable to check biometric availability.");
         setMessage("Unable to check biometric availability.");
       });
 
@@ -61,6 +66,8 @@ export default function LockScreen() {
       const authenticated = await authenticateBiometric();
 
       if (authenticated) {
+        DeviceEventEmitter.emit("biometric-unlocked");
+
         if (reminderId) {
           router.replace({
             pathname: "/reminder/[id]",

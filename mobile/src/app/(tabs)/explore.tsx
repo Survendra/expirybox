@@ -57,9 +57,9 @@ export default function SettingsScreen() {
         );
 
         if (active) setBiometricEnabled(value === "true");
-      } catch (error) {
+      } catch {
         if (!active) return;
-        console.error("Unable to load biometric setting:", error);
+        console.error("Unable to load biometric setting.");
         setBiometricEnabled(true);
         setBiometricLoadError(true);
       } finally {
@@ -117,7 +117,7 @@ export default function SettingsScreen() {
         throw error;
       }
     } catch (error) {
-      console.error("Failed to update notification preference:", error);
+      console.error("Failed to update notification preference.");
 
       Alert.alert(
         "Unable to update notifications",
@@ -146,8 +146,8 @@ export default function SettingsScreen() {
 
     try {
       await updatePreferences({ defaultAlertOffsets });
-    } catch (error) {
-      console.error("Failed to save default alert preferences:", error);
+    } catch {
+      console.error("Failed to save default alert preferences.");
       Alert.alert(
         "Unable to save preferences",
         "Your default alert schedule could not be saved. Please try again."
@@ -176,10 +176,9 @@ export default function SettingsScreen() {
               `Your language was saved, but ${result.unavailable} reminder notification(s) could not be rescheduled. Check notification permission and device limits.`
             );
           }
-        } catch (error) {
+        } catch {
           console.error(
-            "Language was saved, but notifications could not be rescheduled:",
-            error
+            "Language was saved, but notifications could not be rescheduled."
           );
           Alert.alert(
             "Language updated",
@@ -187,8 +186,8 @@ export default function SettingsScreen() {
           );
         }
       }
-    } catch (error) {
-      console.error("Failed to update language preference:", error);
+    } catch {
+      console.error("Failed to update language preference.");
       if (!languageUpdated) {
         Alert.alert(
           "Unable to save preference",
@@ -229,7 +228,10 @@ export default function SettingsScreen() {
 
         await SecureStore.setItemAsync(
           BIOMETRIC_LOCK_KEY,
-          "true"
+          "true",
+          {
+            keychainAccessible: SecureStore.WHEN_UNLOCKED,
+          }
         );
 
         setBiometricEnabled(true);
@@ -260,8 +262,8 @@ export default function SettingsScreen() {
           "Biometric authentication has been disabled."
         );
       }
-    } catch (error) {
-      console.error("Biometric setting update failed:", error);
+    } catch {
+      console.error("Biometric setting update failed.");
 
       Alert.alert(
         "Unable to Update Setting",
@@ -286,7 +288,7 @@ export default function SettingsScreen() {
           : `${result.filename} was created. If you dismissed the share sheet without choosing a destination, no copy was saved.`
       );
     } catch (error) {
-      console.error("Backup export failed:", error);
+      console.error("Backup export failed.");
 
       Alert.alert(
         "Export Failed",
@@ -365,7 +367,7 @@ export default function SettingsScreen() {
                 summary.join("\n")
               );
             } catch (error) {
-              console.error("Backup restore failed:", error);
+              console.error("Backup restore failed.");
 
               Alert.alert(
                 "Restore Failed",
@@ -412,11 +414,8 @@ export default function SettingsScreen() {
                     selected && styles.optionChipSelected,
                   ]}
                   onPress={() => {
-                    void updatePreferences({ appearance }).catch((error) => {
-                      console.error(
-                        "Failed to save appearance preference:",
-                        error
-                      );
+                    void updatePreferences({ appearance }).catch(() => {
+                      console.error("Failed to save appearance preference.");
                       Alert.alert(
                         "Unable to save preference",
                         "Your appearance setting could not be saved."
