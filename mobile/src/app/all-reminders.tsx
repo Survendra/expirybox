@@ -14,6 +14,7 @@ import {
   getReminders,
   type Reminder,
 } from "@/storage/reminders";
+import { getReminderExpiryDays } from "@/storage/reminder-filter";
 import {
   AppPressable as Pressable,
   AppSafeAreaView as SafeAreaView,
@@ -90,16 +91,6 @@ type ReminderWithExpiryDays = {
 
 function getInitialFilter(value?: string): ReminderListFilter {
   return value === "soon" || value === "expired" ? value : "all";
-}
-
-function getDaysUntilExpiry(expiryDate: string, todayTime: number): number {
-  const [day, month, year] = expiryDate.split("/").map(Number);
-  const expiry = new Date(year, month - 1, day);
-  expiry.setHours(0, 0, 0, 0);
-
-  return Math.ceil(
-    (expiry.getTime() - todayTime) / (1000 * 60 * 60 * 24)
-  );
 }
 
 export default function AllRemindersScreen() {
@@ -184,7 +175,10 @@ export default function AllRemindersScreen() {
         reminder.category.toLowerCase().includes(searchTerm);
       if (!matchesSearch) continue;
 
-      const days = getDaysUntilExpiry(reminder.expiryDate, todayTime);
+      const days = getReminderExpiryDays(
+        reminder.expiryDate,
+        new Date(todayTime)
+      );
       const matchesFilter =
         filter === "all" ||
         (filter === "soon" && days >= 0 && days <= 30) ||

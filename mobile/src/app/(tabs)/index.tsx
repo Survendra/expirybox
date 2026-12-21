@@ -3,7 +3,7 @@ import {
   StyleSheet,
   type ListRenderItemInfo,
 } from "react-native";
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo, useRef } from "react";
 import { getReminders, Reminder } from "@/storage/reminders";
 import { useFocusEffect, router } from "expo-router";
 import {
@@ -95,6 +95,7 @@ export default function HomeScreen() {
   const [filter, setFilter] = useState<
     "active" | "soon" | "expired"
   >("active");
+  const hasInitializedFilter = useRef(false);
 
   const loadReminders = useCallback(
     async (isActive: () => boolean = () => true) => {
@@ -118,7 +119,10 @@ export default function HomeScreen() {
         });
 
         setReminders(sortedReminders);
-        setFilter(getMostRelevantReminderFilter(sortedReminders));
+        if (!hasInitializedFilter.current && sortedReminders.length > 0) {
+          setFilter(getMostRelevantReminderFilter(sortedReminders));
+          hasInitializedFilter.current = true;
+        }
       } catch {
         console.error("Failed to load reminders.");
         if (isActive()) setLoadError(true);
@@ -280,7 +284,10 @@ export default function HomeScreen() {
                   styles.filterButton,
                   filter === "active" && styles.activeFilter,
                 ]}
-                onPress={() => setFilter("active")}
+                onPress={() => {
+                  hasInitializedFilter.current = true;
+                  setFilter("active");
+                }}
                 accessibilityState={{ selected: filter === "active" }}
               >
                 <Text
@@ -298,7 +305,10 @@ export default function HomeScreen() {
                   styles.filterButton,
                   filter === "soon" && styles.activeFilter,
                 ]}
-                onPress={() => setFilter("soon")}
+                onPress={() => {
+                  hasInitializedFilter.current = true;
+                  setFilter("soon");
+                }}
                 accessibilityState={{ selected: filter === "soon" }}
               >
                 <Text
@@ -316,7 +326,10 @@ export default function HomeScreen() {
                   styles.filterButton,
                   filter === "expired" && styles.activeFilter,
                 ]}
-                onPress={() => setFilter("expired")}
+                onPress={() => {
+                  hasInitializedFilter.current = true;
+                  setFilter("expired");
+                }}
                 accessibilityState={{ selected: filter === "expired" }}
               >
                 <Text
@@ -383,14 +396,12 @@ export default function HomeScreen() {
           </View>
         )}
         ListFooterComponent={
-          filter !== "expired" ? (
-            <Pressable
-              style={styles.addButtonFooter}
-              onPress={() => router.push("/add-reminder")}
-            >
-              <Text style={styles.addButtonText}>+ Add Reminder</Text>
-            </Pressable>
-          ) : undefined
+          <Pressable
+            style={styles.addButtonFooter}
+            onPress={() => router.push("/add-reminder")}
+          >
+            <Text style={styles.addButtonText}>+ Add Reminder</Text>
+          </Pressable>
         }
       />
     </View>

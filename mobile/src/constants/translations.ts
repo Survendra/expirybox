@@ -7,6 +7,8 @@ const hindiText: Record<string, string> = {
   "Home": "होम",
   "Calendar": "कैलेंडर",
   "OK": "ठीक है",
+  "Done": "हो गया",
+  "Next": "आगे",
   "Continue": "जारी रखें",
   "Back": "वापस",
   "Sun": "रवि",
@@ -219,7 +221,7 @@ const hindiText: Record<string, string> = {
   "Subscription": "सदस्यता",
   "Rent": "किराया",
   "Certificate": "प्रमाणपत्र",
-  "Membership": "सदस्यता",
+  "Membership": "मेंबरशिप",
   "Domain": "डोमेन",
   "Other": "अन्य",
 };

@@ -13,6 +13,7 @@ import {
 } from "@/storage/backup";
 
 import {
+  BIOMETRIC_LOCK_KEY,
   authenticateBiometric,
   getBiometricStatus,
 } from "@/storage/biometric";
@@ -33,8 +34,6 @@ import {
   AppText as Text,
   AppView as View,
 } from "@/components/app-primitives";
-
-const BIOMETRIC_LOCK_KEY = "expirybox_biometric_enabled";
 
 export default function SettingsScreen() {
   const { preferences, updatePreferences } = useAppPreferences();
@@ -312,11 +311,6 @@ export default function SettingsScreen() {
         {
           text: "Cancel",
           style: "cancel",
-          onPress: () =>
-            Alert.alert(
-              "Restore Cancelled",
-              "No reminders were changed."
-            ),
         },
         {
           text: "Continue",
@@ -423,7 +417,7 @@ export default function SettingsScreen() {
                       );
                     });
                   }}
-                  disabled={working}
+                  disabled={preferenceBusy || working}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                 >
@@ -540,7 +534,7 @@ export default function SettingsScreen() {
                     selected && styles.optionChipSelected,
                   ]}
                   onPress={() => void handleLanguageChange(language)}
-                  disabled={preferenceBusy}
+                  disabled={preferenceBusy || working}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                 >

@@ -584,8 +584,8 @@ const styles = StyleSheet.create({
     color: COLORS.text,
   },
   monthArrow: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
     borderRadius: 12,
     backgroundColor: "#F1F2F4",
     alignItems: "center",

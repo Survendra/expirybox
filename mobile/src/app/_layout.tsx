@@ -30,14 +30,13 @@ import {
   AppText as Text,
   AppView as View,
 } from '@/components/app-primitives';
-import { getBiometricStatus } from '@/storage/biometric';
+import { BIOMETRIC_LOCK_KEY, getBiometricStatus } from '@/storage/biometric';
 import { sanitizeScheduledReminderNotifications } from '@/storage/notifications';
 
 if (Platform.OS !== 'web') {
   SplashScreen.preventAutoHideAsync();
 }
 
-const BIOMETRIC_LOCK_KEY = 'expirybox_biometric_enabled';
 const BACKGROUND_LOCK_TIMEOUT = 30 * 1000;
 
 function getReminderIdFromPath(pathname: string): string | undefined {
@@ -294,7 +293,7 @@ export default function RootLayout() {
             void getBiometricStatus()
               .then((status) => {
                 if (
-                  !status.ready ||
+                  !(status.ready || status.deviceCredentialAvailable) ||
                   backgroundDuration >= BACKGROUND_LOCK_TIMEOUT
                 ) {
                   authenticatedForSession.current = false;

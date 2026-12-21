@@ -142,8 +142,13 @@ export async function restoreBackup(): Promise<RestoreBackupResult> {
           const notificationPermissionGranted =
             await requestNotificationPermission();
 
-          return notificationPermissionGranted &&
-            await requestExactAlarmPermission();
+          if (!notificationPermissionGranted) {
+            return false;
+          }
+
+          // Best-effort exact alarm request; scheduling gracefully falls back to inexact alerts.
+          await requestExactAlarmPermission().catch(() => false);
+          return true;
         },
         schedule: (name, date, reminderId, alertType) => {
           if (!reminderId) {

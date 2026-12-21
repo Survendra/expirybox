@@ -1,6 +1,8 @@
 
 import * as LocalAuthentication from "expo-local-authentication";
 
+export const BIOMETRIC_LOCK_KEY = "expirybox_biometric_enabled";
+
 export type BiometricStatus = {
   hardwareAvailable: boolean;
   enrolled: boolean;

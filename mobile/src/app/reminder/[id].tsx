@@ -9,6 +9,7 @@ import {
   type Reminder,
 } from "@/storage/reminders";
 
+import { parseStoredAlertDate } from "@/storage/backup-domain";
 import { cancelReminderNotifications } from "@/storage/notifications";
 import {
   AppAlert as Alert,
@@ -276,7 +277,7 @@ export default function ReminderDetailsScreen() {
               <Text style={styles.label}>Reminder Alerts</Text>
 
               {reminder.alerts!.map((alert) => {
-                const alertDate = new Date(alert.scheduledDate);
+                const alertDate = parseStoredAlertDate(alert.scheduledDate);
 
                 return (
                   <View
@@ -295,11 +296,12 @@ export default function ReminderDetailsScreen() {
                     </Text>
 
                     <Text style={{ color: "#555555", marginBottom: 5 }}>
-                      {alertDate.toLocaleDateString()} at{" "}
-                      {alertDate.toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
+                      {alertDate
+                        ? `${alertDate.toLocaleDateString()} at ${alertDate.toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}`
+                        : alert.scheduledDate}
                     </Text>
 
                     <Text
@@ -319,8 +321,7 @@ export default function ReminderDetailsScreen() {
 
         <Pressable
             style={styles.editButton}
-            onPress={() => 
-                // Edit screen will be connected next.
+            onPress={() =>
                 router.push({
                     pathname: "/edit-reminder",
                     params: { id: reminder.id },

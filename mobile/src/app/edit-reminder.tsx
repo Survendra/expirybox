@@ -10,7 +10,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import DateTimePicker from "@react-native-community/datetimepicker";
 
 import { useAppPreferences } from "@/components/app-preferences-provider";
-import { isAfterCalendarDay } from "@/storage/backup-domain";
+import { isAfterCalendarDay, parseStoredAlertDate } from "@/storage/backup-domain";
 import {
   AppAlert as Alert,
   AppLoadingText,
@@ -217,9 +217,9 @@ export default function EditReminderScreen() {
     for (const alert of updatedAlerts) {
       if (!alert.enabled) continue;
 
-      const alertDate = new Date(alert.scheduledDate);
+      const alertDate = parseStoredAlertDate(alert.scheduledDate);
 
-      if (Number.isNaN(alertDate.getTime()) || alertDate <= now) {
+      if (!alertDate || alertDate <= now) {
         Alert.alert(
           "Invalid alert",
           "An enabled alert is in the past. Disable or update it before saving."
@@ -254,8 +254,9 @@ export default function EditReminderScreen() {
       ) {
         try {
           alertsCanBeScheduled = await requestNotificationPermission();
-          if (alertsCanBeScheduled) {
-            alertsCanBeScheduled = await requestExactAlarmPermission();
+          if (alertsCanBeScheduled && Platform.OS === "android") {
+            // Request exact alarm access when available; scheduling falls back to inexact alerts if denied.
+            await requestExactAlarmPermission().catch(() => false);
           }
         } catch {
           console.error("Unable to request reminder notification permissions.");
@@ -265,12 +266,13 @@ export default function EditReminderScreen() {
 
       for (const alert of updatedAlerts) {
         let notificationId: string | undefined;
+        const alertDate = parseStoredAlertDate(alert.scheduledDate);
 
-        if (alert.enabled && alertsCanBeScheduled) {
+        if (alert.enabled && alertsCanBeScheduled && alertDate) {
           try {
             notificationId = await scheduleReminderAlertNotification(
               trimmedName,
-              new Date(alert.scheduledDate),
+              alertDate,
               reminder.id,
               alert.type
             ) ?? undefined;
@@ -294,14 +296,17 @@ export default function EditReminderScreen() {
       }
 
       const firstEnabled = finalAlerts.find((alert) => alert.enabled);
+      const firstEnabledDate = firstEnabled
+        ? parseStoredAlertDate(firstEnabled.scheduledDate)
+        : undefined;
 
       const updatedReminder: Reminder = {
         ...reminder,
         name: trimmedName,
         category,
         expiryDate: formatDate(expiryDate),
-        reminderDate: firstEnabled
-          ? formatDateTime(new Date(firstEnabled.scheduledDate))
+        reminderDate: firstEnabledDate
+          ? formatDateTime(firstEnabledDate)
           : undefined,
         notificationId: firstEnabled?.notificationId,
         alerts: finalAlerts,
@@ -492,36 +497,57 @@ export default function EditReminderScreen() {
           <Text style={styles.calendarIcon} accessible={false}>📅</Text>
         </Pressable>
 
-        {showExpiryPicker && (
-          <DateTimePicker
-            value={expiryDate || new Date()}
-            mode="date"
-            themeVariant={colorScheme === "dark" ? "dark" : "light"}
-            display={
-              Platform.OS === "ios"
-                ? "spinner"
-                : "default"
-            }
-            minimumDate={new Date()}
-            onChange={(event, selectedDate) => {
-              setShowExpiryPicker(false);
+        {showExpiryPicker && (() => {
+          const pickerMinDate = new Date();
+          pickerMinDate.setHours(0, 0, 0, 0);
 
-              if (selectedDate) {
-                // Preserve the existing time if there is one.
-                if (expiryDate) {
-                  selectedDate.setHours(
-                    expiryDate.getHours(),
-                    expiryDate.getMinutes(),
-                    0,
-                    0
-                  );
+          return (
+            <View>
+              <DateTimePicker
+                value={
+                  expiryDate && expiryDate >= pickerMinDate
+                    ? expiryDate
+                    : pickerMinDate
                 }
+                mode="date"
+                themeVariant={colorScheme === "dark" ? "dark" : "light"}
+                display={
+                  Platform.OS === "ios"
+                    ? "spinner"
+                    : "default"
+                }
+                minimumDate={pickerMinDate}
+                onChange={(event, selectedDate) => {
+                  if (Platform.OS !== "ios") {
+                    setShowExpiryPicker(false);
+                  }
 
-                setExpiryDate(selectedDate);
-              }
-            }}
-          />
-        )}
+                  if (selectedDate && event.type !== "dismissed") {
+                    // Preserve the existing time if there is one.
+                    if (expiryDate) {
+                      selectedDate.setHours(
+                        expiryDate.getHours(),
+                        expiryDate.getMinutes(),
+                        0,
+                        0
+                      );
+                    }
+
+                    setExpiryDate(selectedDate);
+                  }
+                }}
+              />
+              {Platform.OS === "ios" && (
+                <Pressable
+                  style={styles.pickerDoneButton}
+                  onPress={() => setShowExpiryPicker(false)}
+                >
+                  <Text style={styles.pickerDoneText}>Done</Text>
+                </Pressable>
+              )}
+            </View>
+          );
+        })()}
 
         <Text style={styles.label}>Reminder Alerts</Text>
 
@@ -568,7 +594,7 @@ export default function EditReminderScreen() {
                   setAlerts((previous) => [
                     ...previous,
                     {
-                      id: `preset-${reminder?.id}-${days}`,
+                      id: `${reminder!.id}-preset-${days}`,
                       reminderId: reminder!.id,
                       type: "preset",
                       offsetDays: days,
@@ -596,7 +622,7 @@ export default function EditReminderScreen() {
           </Text>
         ) : (
           alerts.map((alert) => {
-            const alertDate = new Date(alert.scheduledDate);
+            const alertDate = parseStoredAlertDate(alert.scheduledDate);
 
             return (
               <View
@@ -617,11 +643,12 @@ export default function EditReminderScreen() {
                 </Text>
 
                 <Text style={styles.placeholderText}>
-                  {alertDate.toLocaleDateString()} at{" "}
-                  {alertDate.toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
+                  {alertDate
+                    ? `${alertDate.toLocaleDateString()} at ${alertDate.toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}`
+                    : alert.scheduledDate}
                 </Text>
 
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
@@ -648,8 +675,11 @@ export default function EditReminderScreen() {
                     <Pressable
                       accessibilityLabel="Edit custom alert"
                       onPress={() => {
+                        const parsed = parseStoredAlertDate(alert.scheduledDate);
                         setEditingCustomAlertId(alert.id);
-                        setCustomAlertDate(new Date(alert.scheduledDate));
+                        setCustomAlertDate(
+                          parsed ?? new Date(Date.now() + 24 * 60 * 60 * 1000)
+                        );
                         setShowCustomDatePicker(true);
                       }}
                     >
@@ -691,92 +721,164 @@ export default function EditReminderScreen() {
         </Pressable>
 
         {showCustomDatePicker && (
-          <DateTimePicker
-            value={customAlertDate}
-            mode="date"
-            themeVariant={colorScheme === "dark" ? "dark" : "light"}
-            display={Platform.OS === "ios" ? "spinner" : "default"}
-            minimumDate={new Date()}
-            onChange={(event, selectedDate) => {
-              setShowCustomDatePicker(false);
+          <View>
+            <DateTimePicker
+              value={customAlertDate}
+              mode="date"
+              themeVariant={colorScheme === "dark" ? "dark" : "light"}
+              display={Platform.OS === "ios" ? "spinner" : "default"}
+              minimumDate={new Date()}
+              onChange={(event, selectedDate) => {
+                if (Platform.OS !== "ios") {
+                  setShowCustomDatePicker(false);
+                }
 
-              if (event.type === "dismissed" || !selectedDate) return;
+                if (event.type === "dismissed" || !selectedDate) return;
 
-              const updatedDate = new Date(customAlertDate);
-              updatedDate.setFullYear(
-                selectedDate.getFullYear(),
-                selectedDate.getMonth(),
-                selectedDate.getDate()
-              );
+                const updatedDate = new Date(customAlertDate);
+                updatedDate.setFullYear(
+                  selectedDate.getFullYear(),
+                  selectedDate.getMonth(),
+                  selectedDate.getDate()
+                );
 
-              setCustomAlertDate(updatedDate);
-              setShowCustomTimePicker(true);
-            }}
-          />
+                setCustomAlertDate(updatedDate);
+                if (Platform.OS !== "ios") {
+                  setShowCustomTimePicker(true);
+                }
+              }}
+            />
+            {Platform.OS === "ios" && (
+              <Pressable
+                style={styles.pickerDoneButton}
+                onPress={() => {
+                  setShowCustomDatePicker(false);
+                  setShowCustomTimePicker(true);
+                }}
+              >
+                <Text style={styles.pickerDoneText}>Next</Text>
+              </Pressable>
+            )}
+          </View>
         )}
 
         {showCustomTimePicker && (
-          <DateTimePicker
-            value={customAlertDate}
-            mode="time"
-            themeVariant={colorScheme === "dark" ? "dark" : "light"}
-            display={Platform.OS === "ios" ? "spinner" : "default"}
-            onChange={(event, selectedTime) => {
-              setShowCustomTimePicker(false);
+          <View>
+            <DateTimePicker
+              value={customAlertDate}
+              mode="time"
+              themeVariant={colorScheme === "dark" ? "dark" : "light"}
+              display={Platform.OS === "ios" ? "spinner" : "default"}
+              onChange={(event, selectedTime) => {
+                if (Platform.OS !== "ios") {
+                  setShowCustomTimePicker(false);
+                }
 
-              if (event.type === "dismissed" || !selectedTime) return;
+                if (event.type === "dismissed" || !selectedTime) return;
 
-              const updatedDate = new Date(customAlertDate);
-              updatedDate.setHours(
-                selectedTime.getHours(),
-                selectedTime.getMinutes(),
-                0,
-                0
-              );
-
-              setCustomAlertDate(updatedDate);
-
-              if (editingCustomAlertId) {
-                setAlerts((previous) =>
-                  previous.map((alert) =>
-                    alert.id === editingCustomAlertId
-                      ? {
-                          ...alert,
-                          scheduledDate: updatedDate.toISOString(),
-                        }
-                      : alert
-                  )
+                const updatedDate = new Date(customAlertDate);
+                updatedDate.setHours(
+                  selectedTime.getHours(),
+                  selectedTime.getMinutes(),
+                  0,
+                  0
                 );
 
-                setEditingCustomAlertId(null);
-                return;
-              }
+                setCustomAlertDate(updatedDate);
 
-              if (updatedDate <= new Date()) {
-                Alert.alert("Invalid date", "Please choose a future date and time.");
-                return;
-              }
+                if (Platform.OS !== "ios") {
+                  if (updatedDate <= new Date()) {
+                    Alert.alert("Invalid date", "Please choose a future date and time.");
+                    return;
+                  }
 
-              if (expiryDate && isAfterCalendarDay(updatedDate, expiryDate)) {
-                Alert.alert(
-                  "Invalid date",
-                  "The alert cannot be after the expiry date."
-                );
-                return;
-              }
+                  if (expiryDate && isAfterCalendarDay(updatedDate, expiryDate)) {
+                    Alert.alert(
+                      "Invalid date",
+                      "The alert cannot be after the expiry date."
+                    );
+                    return;
+                  }
 
-              setAlerts((previous) => [
-                ...previous,
-                {
-                  id: `custom-${Crypto.randomUUID()}`,
-                  reminderId: reminder!.id,
-                  type: "custom",
-                  scheduledDate: updatedDate.toISOString(),
-                  enabled: true,
-                },
-              ]);
-            }}
-          />
+                  if (editingCustomAlertId) {
+                    setAlerts((previous) =>
+                      previous.map((alert) =>
+                        alert.id === editingCustomAlertId
+                          ? {
+                              ...alert,
+                              scheduledDate: updatedDate.toISOString(),
+                            }
+                          : alert
+                      )
+                    );
+
+                    setEditingCustomAlertId(null);
+                    return;
+                  }
+
+                  setAlerts((previous) => [
+                    ...previous,
+                    {
+                      id: `custom-${Crypto.randomUUID()}`,
+                      reminderId: reminder!.id,
+                      type: "custom",
+                      scheduledDate: updatedDate.toISOString(),
+                      enabled: true,
+                    },
+                  ]);
+                }
+              }}
+            />
+            {Platform.OS === "ios" && (
+              <Pressable
+                style={styles.pickerDoneButton}
+                onPress={() => {
+                  setShowCustomTimePicker(false);
+
+                  if (customAlertDate <= new Date()) {
+                    Alert.alert("Invalid date", "Please choose a future date and time.");
+                    return;
+                  }
+
+                  if (expiryDate && isAfterCalendarDay(customAlertDate, expiryDate)) {
+                    Alert.alert(
+                      "Invalid date",
+                      "The alert cannot be after the expiry date."
+                    );
+                    return;
+                  }
+
+                  if (editingCustomAlertId) {
+                    setAlerts((previous) =>
+                      previous.map((alert) =>
+                        alert.id === editingCustomAlertId
+                          ? {
+                              ...alert,
+                              scheduledDate: customAlertDate.toISOString(),
+                            }
+                          : alert
+                      )
+                    );
+                    setEditingCustomAlertId(null);
+                    return;
+                  }
+
+                  setAlerts((previous) => [
+                    ...previous,
+                    {
+                      id: `custom-${Crypto.randomUUID()}`,
+                      reminderId: reminder!.id,
+                      type: "custom",
+                      scheduledDate: customAlertDate.toISOString(),
+                      enabled: true,
+                    },
+                  ]);
+                }}
+              >
+                <Text style={styles.pickerDoneText}>Done</Text>
+              </Pressable>
+            )}
+          </View>
         )}
 
         <Pressable
@@ -941,5 +1043,20 @@ const styles = StyleSheet.create({
 
   saveButtonDisabled: {
   opacity: 0.6,
+},
+
+pickerDoneButton: {
+  alignSelf: "flex-end",
+  paddingHorizontal: 16,
+  paddingVertical: 10,
+  marginTop: 6,
+  borderRadius: 10,
+  backgroundColor: "#111111",
+},
+
+pickerDoneText: {
+  color: "#FFFFFF",
+  fontSize: 14,
+  fontWeight: "600",
 },
 });

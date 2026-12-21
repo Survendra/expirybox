@@ -35,7 +35,7 @@ async function getEncryptionKey(): Promise<string> {
   }
 
   await SecureStore.setItemAsync(ENCRYPTION_KEY_NAME, key, {
-    keychainAccessible: SecureStore.WHEN_UNLOCKED,
+    keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
   });
 
   const verifiedKey = await SecureStore.getItemAsync(

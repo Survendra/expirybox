@@ -13,6 +13,7 @@ import {
   SchedulableTriggerInputTypes,
 } from "expo-notifications";
 import { Platform } from "react-native";
+import { parseStoredAlertDate } from "./backup-domain";
 import { getAppPreferences } from "./preferences";
 import {
   clearReminderNotificationIds,
@@ -111,11 +112,8 @@ export async function scheduleReminderAlertNotification(
   }
 
   const exactAlarmPermissionGranted =
-    await requestExactAlarmPermission();
-
-  if (!exactAlarmPermissionGranted) {
-    return null;
-  }
+    Platform.OS !== "android" ||
+    (await getExactAlarmPermissionsAsync()).granted;
 
   const notificationId = await scheduleNotificationAsync({
     content: {
@@ -130,7 +128,7 @@ export async function scheduleReminderAlertNotification(
       ...(Platform.OS === "android"
         ? {
             channelId: REMINDER_CHANNEL_ID,
-            ...(alertType === "custom"
+            ...(alertType === "custom" && exactAlarmPermissionGranted
               ? { delivery: "alarmClock" as const }
               : {}),
           }
@@ -197,11 +195,11 @@ export async function sanitizeScheduledReminderNotifications(): Promise<void> {
         continue;
       }
 
-      const date = new Date(alert.scheduledDate);
+      const date = parseStoredAlertDate(alert.scheduledDate);
       if (
         notificationsAllowed &&
         alert.enabled &&
-        Number.isFinite(date.getTime()) &&
+        date &&
         date.getTime() > Date.now()
       ) {
         try {
@@ -235,10 +233,13 @@ export async function sanitizeScheduledReminderNotifications(): Promise<void> {
     if (!updated) continue;
 
     const firstEnabled = alerts.find((alert) => alert.enabled);
+    const firstEnabledDate = firstEnabled
+      ? parseStoredAlertDate(firstEnabled.scheduledDate)
+      : undefined;
     await updateReminder({
       ...reminder,
-      reminderDate: firstEnabled
-        ? formatReminderDateTime(new Date(firstEnabled.scheduledDate))
+      reminderDate: firstEnabledDate
+        ? formatReminderDateTime(firstEnabledDate)
         : undefined,
       notificationId: firstEnabled?.notificationId,
       alerts,
@@ -285,10 +286,10 @@ export async function rescheduleEnabledReminderNotifications(): Promise<{
   const reminders = await getReminders();
   const hasFutureEnabledAlerts = reminders.some((reminder) =>
     (reminder.alerts ?? []).some((alert) => {
-      const alertDate = new Date(alert.scheduledDate);
+      const alertDate = parseStoredAlertDate(alert.scheduledDate);
       return (
         alert.enabled &&
-        Number.isFinite(alertDate.getTime()) &&
+        alertDate !== undefined &&
         alertDate.getTime() > Date.now()
       );
     })
@@ -300,15 +301,9 @@ export async function rescheduleEnabledReminderNotifications(): Promise<{
     throw new Error("Notification permission is required to schedule alerts.");
   }
 
-  if (hasFutureEnabledAlerts) {
-    const exactAlarmPermissionGranted =
-      await requestExactAlarmPermission();
-
-    if (!exactAlarmPermissionGranted) {
-      throw new Error(
-        "Allow exact alarm access in Android settings to schedule alerts at the selected time."
-      );
-    }
+  if (hasFutureEnabledAlerts && Platform.OS === "android") {
+    // Request exact alarm access when available, but still fall back to inexact alerts if denied.
+    await requestExactAlarmPermission().catch(() => false);
   }
 
   await cancelScheduledReminderNotifications();
@@ -326,11 +321,11 @@ export async function rescheduleEnabledReminderNotifications(): Promise<{
 
       for (const alert of alerts) {
         let notificationId: string | undefined;
-        const alertDate = new Date(alert.scheduledDate);
+        const alertDate = parseStoredAlertDate(alert.scheduledDate);
 
         if (
           alert.enabled &&
-          Number.isFinite(alertDate.getTime()) &&
+          alertDate &&
           alertDate.getTime() > Date.now()
         ) {
           try {
@@ -357,13 +352,14 @@ export async function rescheduleEnabledReminderNotifications(): Promise<{
       const firstScheduled = updatedAlerts.find(
         (alert) => alert.enabled && alert.notificationId
       );
+      const firstScheduledDate = firstScheduled
+        ? parseStoredAlertDate(firstScheduled.scheduledDate)
+        : undefined;
 
       await updateReminder({
         ...reminder,
-        reminderDate: firstScheduled
-          ? formatReminderDateTime(
-              new Date(firstScheduled.scheduledDate)
-            )
+        reminderDate: firstScheduledDate
+          ? formatReminderDateTime(firstScheduledDate)
           : undefined,
         notificationId: firstScheduled?.notificationId,
         alerts: updatedAlerts,

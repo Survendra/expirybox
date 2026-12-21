@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AppState,
   DeviceEventEmitter,
   StyleSheet,
   ActivityIndicator,
@@ -25,36 +26,70 @@ export default function LockScreen() {
     "Authenticate to access your reminders."
   );
   const [available, setAvailable] = useState(false);
+  const lastAuthStatusRef = useRef<"biometric" | "passcode" | "none" | null>(
+    null
+  );
+
+  const refreshAvailability = useCallback(
+    async (
+      isActive: () => boolean = () => true,
+      onlyUpdateOnChange = false
+    ) => {
+      try {
+        const status = await getBiometricStatus();
+        if (!isActive()) return;
+
+        const authStatus = status.ready
+          ? "biometric"
+          : status.deviceCredentialAvailable
+            ? "passcode"
+            : "none";
+        const statusChanged = lastAuthStatusRef.current !== authStatus;
+        lastAuthStatusRef.current = authStatus;
+
+        setAvailable(authStatus !== "none");
+
+        if (onlyUpdateOnChange && !statusChanged) {
+          return;
+        }
+
+        if (authStatus === "biometric") {
+          setMessage("Authenticate to access your reminders.");
+        } else if (authStatus === "passcode") {
+          setMessage(
+            "Biometrics are unavailable. Use your device passcode to unlock ExpiryBox."
+          );
+        } else {
+          setMessage(
+            "Set up biometrics or a device passcode in your device settings, then try again."
+          );
+        }
+      } catch {
+        if (!isActive()) return;
+        console.error("Unable to check biometric availability.");
+        lastAuthStatusRef.current = null;
+        setAvailable(false);
+        setMessage("Unable to check biometric availability.");
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     let active = true;
+    void refreshAvailability(() => active, false);
 
-    getBiometricStatus()
-      .then((status) => {
-        if (!active) return;
-
-        setAvailable(
-          status.ready || status.deviceCredentialAvailable
-        );
-
-        if (!status.ready) {
-          setMessage(
-            status.deviceCredentialAvailable
-              ? "Biometrics are unavailable. Use your device passcode to unlock ExpiryBox."
-              : "Set up biometrics or a device passcode in your device settings, then try again."
-          );
-        }
-      })
-      .catch(() => {
-        if (!active) return;
-        console.error("Unable to check biometric availability.");
-        setMessage("Unable to check biometric availability.");
-      });
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        void refreshAvailability(() => active, true);
+      }
+    });
 
     return () => {
       active = false;
+      subscription.remove();
     };
-  }, []);
+  }, [refreshAvailability]);
 
   async function handleUnlock() {
     if (!available || loading) return;

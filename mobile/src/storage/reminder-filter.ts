@@ -2,13 +2,20 @@ import type { Reminder } from "./reminders";
 
 export type ReminderFilter = "active" | "soon" | "expired";
 
-function getDaysUntilExpiry(expiryDate: string, today: Date): number {
+function getDaysUntilExpiry(expiryDate: string, todayUtcTimestamp: number): number {
   const [day, month, year] = expiryDate.split("/").map(Number);
-  const expiry = new Date(year, month - 1, day);
-  expiry.setHours(0, 0, 0, 0);
+  const expiryUtcTimestamp = Date.UTC(year, month - 1, day);
 
   return Math.round(
-    (expiry.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
+    (expiryUtcTimestamp - todayUtcTimestamp) / (1000 * 60 * 60 * 24)
+  );
+}
+
+function getTodayUtcTimestamp(referenceDate: Date): number {
+  return Date.UTC(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
   );
 }
 
@@ -16,22 +23,18 @@ export function getReminderExpiryDays(
   expiryDate: string,
   referenceDate: Date = new Date()
 ): number {
-  const today = new Date(referenceDate);
-  today.setHours(0, 0, 0, 0);
-
-  return getDaysUntilExpiry(expiryDate, today);
+  return getDaysUntilExpiry(expiryDate, getTodayUtcTimestamp(referenceDate));
 }
 
 export function getMostRelevantReminderFilter(
   reminders: Pick<Reminder, "expiryDate">[],
   referenceDate: Date = new Date()
 ): ReminderFilter {
-  const today = new Date(referenceDate);
-  today.setHours(0, 0, 0, 0);
+  const todayUtcTimestamp = getTodayUtcTimestamp(referenceDate);
 
   if (
     reminders.some(
-      (reminder) => getDaysUntilExpiry(reminder.expiryDate, today) > 30
+      (reminder) => getDaysUntilExpiry(reminder.expiryDate, todayUtcTimestamp) > 30
     )
   ) {
     return "active";
@@ -39,7 +42,7 @@ export function getMostRelevantReminderFilter(
 
   if (
     reminders.some((reminder) => {
-      const days = getDaysUntilExpiry(reminder.expiryDate, today);
+      const days = getDaysUntilExpiry(reminder.expiryDate, todayUtcTimestamp);
       return days >= 0 && days <= 30;
     })
   ) {
@@ -48,7 +51,7 @@ export function getMostRelevantReminderFilter(
 
   if (
     reminders.some(
-      (reminder) => getDaysUntilExpiry(reminder.expiryDate, today) < 0
+      (reminder) => getDaysUntilExpiry(reminder.expiryDate, todayUtcTimestamp) < 0
     )
   ) {
     return "expired";
