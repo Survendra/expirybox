@@ -12,6 +12,7 @@ import {
 import { cancelReminderNotifications } from "@/storage/notifications";
 import {
   AppAlert as Alert,
+  AppLoadingText,
   AppPressable as Pressable,
   AppSafeAreaView as SafeAreaView,
   AppScrollView as ScrollView,
@@ -167,7 +168,7 @@ export default function ReminderDetailsScreen() {
     return (
       <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
         <View style={styles.center}>
-          <Text>Loading...</Text>
+          <AppLoadingText>Loading...</AppLoadingText>
         </View>
       </SafeAreaView>
     );
@@ -217,7 +218,7 @@ export default function ReminderDetailsScreen() {
 
         <View style={styles.content}>
         <View style={styles.iconContainer}>
-          <Text style={styles.icon}>
+          <Text style={styles.icon} accessible={false}>
             {getCategoryIcon(reminder.category)}
           </Text>
         </View>
@@ -337,6 +338,7 @@ export default function ReminderDetailsScreen() {
             deleting && { opacity: 0.6 },
           ]}
           disabled={deleting}
+          accessibilityState={{ busy: deleting, disabled: deleting }}
           onPress={() =>
             Alert.alert(
               "Delete Reminder",

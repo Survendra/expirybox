@@ -8,6 +8,7 @@ import { getReminders, Reminder } from "@/storage/reminders";
 import { useFocusEffect, router } from "expo-router";
 import {
   AppPressable as Pressable,
+  AppLoadingText,
   AppText as Text,
   AppView as View,
 } from "@/components/app-primitives";
@@ -280,6 +281,7 @@ export default function HomeScreen() {
                   filter === "active" && styles.activeFilter,
                 ]}
                 onPress={() => setFilter("active")}
+                accessibilityState={{ selected: filter === "active" }}
               >
                 <Text
                   style={[
@@ -297,6 +299,7 @@ export default function HomeScreen() {
                   filter === "soon" && styles.activeFilter,
                 ]}
                 onPress={() => setFilter("soon")}
+                accessibilityState={{ selected: filter === "soon" }}
               >
                 <Text
                   style={[
@@ -314,6 +317,7 @@ export default function HomeScreen() {
                   filter === "expired" && styles.activeFilter,
                 ]}
                 onPress={() => setFilter("expired")}
+                accessibilityState={{ selected: filter === "expired" }}
               >
                 <Text
                   style={[
@@ -329,11 +333,13 @@ export default function HomeScreen() {
         }
         ListEmptyComponent={loading ? (
           <View style={styles.emptyState}>
-            <Text style={styles.emptyText}>Loading reminders...</Text>
+            <AppLoadingText style={styles.emptyText}>
+              Loading reminders...
+            </AppLoadingText>
           </View>
         ) : loadError ? (
           <View style={styles.emptyState}>
-            <Text style={styles.emptyIcon}>⚠️</Text>
+            <Text style={styles.emptyIcon} accessible={false}>⚠️</Text>
             <Text style={styles.emptyTitle}>
               Unable to load reminders
             </Text>
@@ -349,7 +355,7 @@ export default function HomeScreen() {
           </View>
         ) : (
           <View style={styles.emptyState}>
-            <Text style={styles.emptyIcon}>
+            <Text style={styles.emptyIcon} accessible={false}>
               {filter === "active"
                 ? "📦"
                 : filter === "soon"
@@ -376,17 +382,17 @@ export default function HomeScreen() {
             </Text>
           </View>
         )}
+        ListFooterComponent={
+          filter !== "expired" ? (
+            <Pressable
+              style={styles.addButtonFooter}
+              onPress={() => router.push("/add-reminder")}
+            >
+              <Text style={styles.addButtonText}>+ Add Reminder</Text>
+            </Pressable>
+          ) : undefined
+        }
       />
-
-      {filter !== "expired" && (
-        <Pressable
-          style={styles.fixedAddButton}
-          onPress={() => router.push("/add-reminder")}
-          accessibilityRole="button"
-        >
-          <Text style={styles.addButtonText}>+ Add Reminder</Text>
-        </Pressable>
-      )}
     </View>
   );
 }
@@ -423,7 +429,7 @@ function ExpiryCard({
       }
     >
       <View style={styles.iconContainer}>
-        <Text style={styles.icon}>{icon}</Text>
+        <Text style={styles.icon} accessible={false}>{icon}</Text>
       </View>
 
       <View style={styles.cardContent}>
@@ -432,7 +438,7 @@ function ExpiryCard({
           <Text style={styles.category}>{category}</Text>
 
           {hasNotification && (
-            <Text style={styles.notificationIcon}>🔔</Text>
+            <Text style={styles.notificationIcon} accessible={false}>🔔</Text>
           )}
         </View>
         <View
@@ -461,7 +467,7 @@ function ExpiryCard({
         </Text>
       </View>
 
-      <Text style={styles.arrow}>›</Text>
+      <Text style={styles.arrow} accessible={false}>›</Text>
     </Pressable>
   );
 }
@@ -478,7 +484,7 @@ const styles = StyleSheet.create({
 
   content: {
     paddingHorizontal: 20,
-    paddingBottom: 100,
+    paddingBottom: 40,
   },
 
   header: {
@@ -619,11 +625,9 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
 
-  fixedAddButton: {
-    position: "absolute",
-    left: 20,
-    right: 20,
-    bottom: 14,
+  addButtonFooter: {
+    marginTop: 16,
+    marginBottom: 20,
     backgroundColor: "#111",
     borderRadius: 16,
     paddingVertical: 17,

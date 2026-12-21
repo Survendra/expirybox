@@ -10,6 +10,7 @@ import { useAppPreferences } from "@/components/app-preferences-provider";
 import {
   AppPressable as Pressable,
   AppScrollView as ScrollView,
+  AppLoadingText,
   AppText as Text,
   AppView as View,
 } from "@/components/app-primitives";
@@ -256,6 +257,7 @@ export default function CalendarScreen() {
         <Pressable
           style={styles.todayButton}
           onPress={goToToday}
+          accessibilityLabel="Go to today"
         >
           <Text style={styles.todayButtonText}>Today</Text>
         </Pressable>
@@ -266,8 +268,9 @@ export default function CalendarScreen() {
           <Pressable
             style={styles.monthArrow}
             onPress={() => changeMonth(-1)}
+            accessibilityLabel="Previous month"
           >
-            <Text style={styles.arrowText}>‹</Text>
+            <Text style={styles.arrowText} accessible={false}>‹</Text>
           </Pressable>
 
           <Text style={styles.monthTitle}>
@@ -283,8 +286,9 @@ export default function CalendarScreen() {
           <Pressable
             style={styles.monthArrow}
             onPress={() => changeMonth(1)}
+            accessibilityLabel="Next month"
           >
-            <Text style={styles.arrowText}>›</Text>
+            <Text style={styles.arrowText} accessible={false}>›</Text>
           </Pressable>
         </View>
 
@@ -327,6 +331,16 @@ export default function CalendarScreen() {
                     );
                   }
                 }}
+                accessibilityLabel={date.toLocaleDateString(
+                  preferences.language === "hi" ? "hi-IN" : "en-IN",
+                  {
+                    weekday: "long",
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric",
+                  }
+                )}
+                accessibilityState={{ selected }}
               >
                 <Text
                   style={[
@@ -388,13 +402,13 @@ export default function CalendarScreen() {
 
       {loading ? (
         <View style={styles.emptyCard}>
-          <Text style={styles.emptyText}>
+          <AppLoadingText style={styles.emptyText}>
             Loading reminders...
-          </Text>
+          </AppLoadingText>
         </View>
       ) : loadError ? (
         <View style={styles.emptyCard}>
-          <Text style={styles.emptyIcon}>⚠️</Text>
+          <Text style={styles.emptyIcon} accessible={false}>⚠️</Text>
           <Text style={styles.emptyTitle}>
             Unable to load reminders
           </Text>
@@ -410,7 +424,7 @@ export default function CalendarScreen() {
         </View>
       ) : selectedEntries.length === 0 ? (
         <View style={styles.emptyCard}>
-          <Text style={styles.emptyIcon}>📅</Text>
+          <Text style={styles.emptyIcon} accessible={false}>📅</Text>
           <Text style={styles.emptyTitle}>
             {reminders.length === 0
               ? "No reminders yet"
@@ -444,7 +458,7 @@ export default function CalendarScreen() {
               }
             >
               <View style={styles.categoryIcon}>
-                <Text style={styles.categoryEmoji}>
+                <Text style={styles.categoryEmoji} accessible={false}>
                   {getCategoryIcon(reminder.category)}
                 </Text>
               </View>
@@ -475,7 +489,7 @@ export default function CalendarScreen() {
                 </View>
               </View>
 
-              <Text style={styles.cardArrow}>›</Text>
+              <Text style={styles.cardArrow} accessible={false}>›</Text>
             </Pressable>
           );
         })
@@ -659,7 +673,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   legendText: {
-    fontSize: 10,
+    fontSize: 12,
     color: COLORS.muted,
   },
   selectedHeader: {

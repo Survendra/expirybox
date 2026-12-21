@@ -95,7 +95,7 @@ export default function LockScreen() {
         }}
       />
 
-      <Text style={styles.icon}>🔒</Text>
+      <Text style={styles.icon} accessible={false}>🔒</Text>
       <Text style={styles.title}>ExpiryBox is Locked</Text>
       <Text style={styles.description}>{message}</Text>
 
@@ -105,10 +105,17 @@ export default function LockScreen() {
           (!available || loading) && styles.disabled,
         ]}
         disabled={!available || loading}
+        accessibilityLabel="Unlock with biometrics"
+        accessibilityState={{ busy: loading, disabled: !available || loading }}
         onPress={handleUnlock}
       >
         {loading ? (
-          <ActivityIndicator color="#FFFFFF" />
+          <ActivityIndicator
+            color="#FFFFFF"
+            accessibilityRole="progressbar"
+            accessibilityLabel="Authenticating"
+            accessibilityState={{ busy: true }}
+          />
         ) : (
           <Text style={styles.buttonText}>
             Unlock with Biometrics

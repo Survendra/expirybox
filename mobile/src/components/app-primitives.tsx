@@ -18,6 +18,7 @@ import {
 } from "react-native";
 import {
   forwardRef,
+  isValidElement,
   type ComponentRef,
   type ReactNode,
   useMemo,
@@ -70,6 +71,9 @@ const darkColorMap: Record<string, string> = {
   "#555555": "#B9BBC2",
   "#555": "#B9BBC2",
   "#626675": "#B9BBC2",
+  "#7A7E8C": "#B9BBC2",
+  "#AAA": "#9B9DA5",
+  "#AAAAAA": "#9B9DA5",
   "#666666": "#B9BBC2",
   "#64748B": "#B9BBC2",
   "#707482": "#B9BBC2",
@@ -82,14 +86,19 @@ const darkColorMap: Record<string, string> = {
   "#B42318": "#FF8A80",
   "#5F2120": "#F5B7B1",
   "#D32F2F": "#FF7B72",
+  "#DC2626": "#FF7777",
   "#D97706": "#FFB454",
   "#D88900": "#FFBE55",
   "#15803D": "#4ADE80",
   "#16834A": "#4ADE80",
   "#D33A3A": "#FF7777",
   "#D35400": "#FF9B54",
+  "#208AEF": "#1565C0",
   "#372A79": "#B7A7FF",
   "#5B47C2": "#A99BFF",
+};
+const darkTextColorMap: Record<string, string> = {
+  "#208AEF": "#73B5FF",
 };
 
 function mapStyle<T extends ViewStyle | TextStyle>(
@@ -113,7 +122,11 @@ function mapStyle<T extends ViewStyle | TextStyle>(
     const color = flattenedValues[key];
 
     if (typeof color === "string") {
-      const darkColor = darkColorMap[color.toUpperCase()];
+      const normalizedColor = color.toUpperCase();
+      const darkColor =
+        key === "backgroundColor"
+          ? darkColorMap[normalizedColor]
+          : darkTextColorMap[normalizedColor] ?? darkColorMap[normalizedColor];
       if (darkColor && darkColor !== color) {
         mapped ??= { ...flattened };
         mapped[key] = darkColor;
@@ -152,6 +165,35 @@ function translateChildren(
   }
 
   return children;
+}
+
+function getAccessibleText(
+  children: ReactNode,
+  language: "en" | "hi"
+): string {
+  if (typeof children === "string") {
+    return translateText(children, language);
+  }
+
+  if (typeof children === "number") {
+    return String(children);
+  }
+
+  if (Array.isArray(children)) {
+    return children
+      .map((child) => getAccessibleText(child, language))
+      .filter(Boolean)
+      .join(" ");
+  }
+
+  if (
+    isValidElement<{ accessible?: boolean; children?: ReactNode }>(children)
+  ) {
+    if (children.props.accessible === false) return "";
+    return getAccessibleText(children.props.children, language);
+  }
+
+  return "";
 }
 
 export function AppView({ style, ...props }: ViewProps) {
@@ -194,16 +236,53 @@ export function AppText({
   );
 }
 
+export function AppLoadingText(props: AppTextProps) {
+  return (
+    <AppText
+      {...props}
+      accessibilityRole="progressbar"
+      accessibilityLiveRegion="polite"
+      accessibilityState={{ busy: true }}
+    />
+  );
+}
+
 export const AppPressable = forwardRef<
   ComponentRef<typeof Pressable>,
   PressableProps
 >(
   function AppPressable(
-    { style, accessibilityLabel, accessibilityHint, ...props },
+    {
+      children,
+      style,
+      accessibilityLabel,
+      accessibilityHint,
+      accessibilityRole,
+      accessibilityState,
+      disabled,
+      hitSlop,
+      ...props
+    },
     ref
   ) {
     const colorScheme = useColorScheme();
     const language = useAppLanguage();
+    const resolvedAccessibilityState = useMemo(() => {
+      if (!accessibilityState && disabled === undefined) return undefined;
+      return {
+        ...accessibilityState,
+        ...(disabled === undefined ? {} : { disabled }),
+      };
+    }, [accessibilityState, disabled]);
+    const resolvedAccessibilityLabel = useMemo(
+      () =>
+        accessibilityLabel
+          ? translateText(accessibilityLabel, language)
+          : typeof children === "function"
+            ? undefined
+            : getAccessibleText(children, language) || undefined,
+      [accessibilityLabel, children, language]
+    );
     const isDark = colorScheme === "dark";
     const mappedStyle = useMemo<PressableProps["style"]>(
       () => {
@@ -220,18 +299,20 @@ export const AppPressable = forwardRef<
       <Pressable
         {...props}
         ref={ref}
-        accessibilityLabel={
-          accessibilityLabel
-            ? translateText(accessibilityLabel, language)
-            : accessibilityLabel
-        }
+        accessibilityRole={accessibilityRole ?? "button"}
+        accessibilityLabel={resolvedAccessibilityLabel}
+        accessibilityState={resolvedAccessibilityState}
         accessibilityHint={
           accessibilityHint
             ? translateText(accessibilityHint, language)
             : accessibilityHint
         }
+        disabled={disabled}
+        hitSlop={hitSlop ?? 6}
         style={mappedStyle}
-      />
+      >
+        {children}
+      </Pressable>
     );
   }
 );
@@ -257,11 +338,11 @@ export function AppScreenHeader({
       </AppPressable>
 
       <View style={styles.screenHeaderTitleContainer}>
-        <AppText style={styles.screenHeaderTitle} numberOfLines={1}>
+        <AppText style={styles.screenHeaderTitle} numberOfLines={2}>
           {title}
         </AppText>
         {subtitle ? (
-          <AppText style={styles.screenHeaderSubtitle} numberOfLines={1}>
+          <AppText style={styles.screenHeaderSubtitle} numberOfLines={2}>
             {subtitle}
           </AppText>
         ) : null}

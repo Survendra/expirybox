@@ -18,6 +18,7 @@ import {
   AppPressable as Pressable,
   AppSafeAreaView as SafeAreaView,
   AppScreenHeader,
+  AppLoadingText,
   AppText as Text,
   AppTextInput as TextInput,
   AppView as View,
@@ -212,7 +213,7 @@ export default function AllRemindersScreen() {
           }
         >
           <View style={styles.iconContainer}>
-            <Text style={styles.icon}>
+            <Text style={styles.icon} accessible={false}>
               {getCategoryIcon(reminder.category)}
             </Text>
           </View>
@@ -228,7 +229,9 @@ export default function AllRemindersScreen() {
               {(reminder.alerts
                 ? reminder.alerts.some((alert) => alert.enabled)
                 : !!reminder.notificationId) && (
-                <Text style={styles.notificationIcon}>🔔</Text>
+                <Text style={styles.notificationIcon} accessible={false}>
+                  🔔
+                </Text>
               )}
             </View>
 
@@ -261,6 +264,7 @@ export default function AllRemindersScreen() {
         contentContainerStyle={styles.content}
         keyExtractor={(item) => item.reminder.id}
         renderItem={renderReminder}
+        keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           <>
             <AppScreenHeader
@@ -274,6 +278,7 @@ export default function AllRemindersScreen() {
                 style={styles.searchInput}
                 placeholder="Search reminders..."
                 placeholderTextColor="#999999"
+                accessibilityLabel="Search reminders"
                 value={search}
                 onChangeText={setSearch}
               />
@@ -286,6 +291,7 @@ export default function AllRemindersScreen() {
                   filter === "all" && styles.activeFilter,
                 ]}
                 onPress={() => updateFilter("all")}
+                accessibilityState={{ selected: filter === "all" }}
               >
                 <Text
                   style={[
@@ -303,6 +309,7 @@ export default function AllRemindersScreen() {
                   filter === "soon" && styles.activeFilter,
                 ]}
                 onPress={() => updateFilter("soon")}
+                accessibilityState={{ selected: filter === "soon" }}
               >
                 <Text
                   style={[
@@ -320,6 +327,7 @@ export default function AllRemindersScreen() {
                   filter === "expired" && styles.activeFilter,
                 ]}
                 onPress={() => updateFilter("expired")}
+                accessibilityState={{ selected: filter === "expired" }}
               >
                 <Text
                   style={[
@@ -335,7 +343,9 @@ export default function AllRemindersScreen() {
         }
         ListEmptyComponent={loading ? (
           <View style={styles.emptyState}>
-            <Text style={styles.emptyText}>Loading reminders...</Text>
+            <AppLoadingText style={styles.emptyText}>
+              Loading reminders...
+            </AppLoadingText>
           </View>
         ) : loadError ? (
           <View style={styles.emptyState}>
@@ -352,7 +362,7 @@ export default function AllRemindersScreen() {
           </View>
         ) : (
           <View style={styles.emptyState}>
-            <Text style={styles.emptyIcon}>
+            <Text style={styles.emptyIcon} accessible={false}>
               {reminders.length === 0 ? "📅" : "🔍"}
             </Text>
             <Text style={styles.emptyTitle}>

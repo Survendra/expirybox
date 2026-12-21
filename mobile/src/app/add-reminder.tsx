@@ -1,6 +1,8 @@
 import {
+  KeyboardAvoidingView,
   Platform,
   StyleSheet,
+  useColorScheme,
 } from "react-native";
 import * as Crypto from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
@@ -79,6 +81,7 @@ function getCustomAlertValidationError(
 }
 
 export default function AddReminderScreen() {
+  const colorScheme = useColorScheme();
   const { preferences, loading: preferencesLoading } = useAppPreferences();
   const { expiryDate: initialExpiryDate } = useLocalSearchParams<{
     expiryDate?: string;
@@ -424,8 +427,15 @@ export default function AddReminderScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
-      <ScrollView style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.keyboardAvoiding}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    >
+      <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+      <ScrollView
+        style={styles.container}
+        keyboardShouldPersistTaps="handled"
+      >
         <AppScreenHeader
           title="Add Reminder"
           onBack={() => router.replace("/")}
@@ -443,6 +453,7 @@ export default function AddReminderScreen() {
         <TextInput
           style={styles.input}
           placeholder="e.g. Car Insurance"
+          accessibilityLabel="Reminder name"
           value={name}
           onChangeText={setName}
         />
@@ -461,8 +472,12 @@ export default function AddReminderScreen() {
                     selected && styles.categoryChipSelected,
                     ]}
                     onPress={() => setCategory(item.name)}
+                    accessibilityLabel={item.name}
+                    accessibilityState={{ selected }}
                 >
-                    <Text style={styles.categoryIcon}>{item.icon}</Text>
+                    <Text style={styles.categoryIcon} accessible={false}>
+                      {item.icon}
+                    </Text>
 
                     <Text
                         style={[
@@ -483,6 +498,11 @@ export default function AddReminderScreen() {
         <Pressable
           style={styles.dateInput}
           onPress={() => setShowExpiryPicker(true)}
+          accessibilityLabel={
+            expiryDate
+              ? `Expiry date, ${formatDate(expiryDate)}`
+              : "Select expiry date"
+          }
         >
           <Text
             style={
@@ -496,13 +516,14 @@ export default function AddReminderScreen() {
               : "Select expiry date"}
           </Text>
 
-          <Text style={styles.calendarIcon}>📅</Text>
+          <Text style={styles.calendarIcon} accessible={false}>📅</Text>
         </Pressable>
 
         {showExpiryPicker && (
           <DateTimePicker
             value={expiryDate || new Date()}
             mode="date"
+            themeVariant={colorScheme === "dark" ? "dark" : "light"}
             display={Platform.OS === "ios" ? "spinner" : "default"}
             minimumDate={new Date()}
             onChange={(event, selectedDate) => {
@@ -534,6 +555,7 @@ export default function AddReminderScreen() {
                   selected && styles.presetChipSelected,
                 ]}
                 onPress={() => togglePreset(days)}
+                accessibilityState={{ selected }}
               >
                 <Text
                   style={[
@@ -579,6 +601,9 @@ export default function AddReminderScreen() {
             <Pressable
               style={styles.customAlertToggle}
               onPress={() => toggleCustomAlert(alert.id)}
+              accessibilityRole="switch"
+              accessibilityLabel={`${alert.enabled ? "Disable" : "Enable"} alert for ${formatDateTime(alert.date)}`}
+              accessibilityState={{ checked: alert.enabled }}
             >
               <Text style={styles.customAlertText}>
                 {alert.enabled ? "🔔" : "🔕"}{" "}
@@ -596,16 +621,21 @@ export default function AddReminderScreen() {
         <Pressable
           style={styles.dateInput}
           onPress={() => setShowCustomDatePicker(true)}
+          accessibilityLabel={`Select custom alert date, ${formatDate(customAlertDate)}`}
         >
           <Text style={styles.dateText}>
             {formatDate(customAlertDate)}
           </Text>
-          <Text style={styles.calendarIcon}>📅</Text>
+          <Text style={styles.calendarIcon} accessible={false}>📅</Text>
         </Pressable>
 
         <Pressable
           style={[styles.dateInput, { marginTop: 10 }]}
           onPress={() => setShowCustomTimePicker(true)}
+          accessibilityLabel={`Select custom alert time, ${customAlertDate.toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          })}`}
         >
           <Text style={styles.dateText}>
             {customAlertDate.toLocaleTimeString([], {
@@ -613,13 +643,14 @@ export default function AddReminderScreen() {
               minute: "2-digit",
             })}
           </Text>
-          <Text style={styles.calendarIcon}>🕐</Text>
+          <Text style={styles.calendarIcon} accessible={false}>🕐</Text>
         </Pressable>
 
         {showCustomDatePicker && (
           <DateTimePicker
             value={customAlertDate}
             mode="date"
+            themeVariant={colorScheme === "dark" ? "dark" : "light"}
             display={Platform.OS === "ios" ? "spinner" : "default"}
             minimumDate={new Date()}
             onChange={(event, selectedDate) => {
@@ -643,6 +674,7 @@ export default function AddReminderScreen() {
           <DateTimePicker
             value={customAlertDate}
             mode="time"
+            themeVariant={colorScheme === "dark" ? "dark" : "light"}
             display={Platform.OS === "ios" ? "spinner" : "default"}
             onChange={(event, selectedTime) => {
               setShowCustomTimePicker(false);
@@ -684,6 +716,7 @@ export default function AddReminderScreen() {
         <Pressable
           style={styles.addCustomButton}
           onPress={addCustomAlert}
+          accessibilityLabel="Add custom alert"
         >
           <Text style={styles.addCustomButtonText}>
             + Add Custom Alert
@@ -697,6 +730,7 @@ export default function AddReminderScreen() {
             ]}
             onPress={handleSave}
             disabled={saving}
+            accessibilityState={{ busy: saving, disabled: saving }}
         >
             <Text style={styles.saveButtonText}>
                 {saving ? "Saving..." : "Save Reminder"}
@@ -704,7 +738,8 @@ export default function AddReminderScreen() {
         </Pressable>
         </View>
       </ScrollView>
-    </SafeAreaView>
+      </SafeAreaView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -712,6 +747,9 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: "#F7F8FA",
+  },
+  keyboardAvoiding: {
+    flex: 1,
   },
   container: {
     flex: 1,

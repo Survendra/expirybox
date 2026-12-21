@@ -11,6 +11,7 @@ import {
   Image,
   StyleSheet,
   type ImageSourcePropType,
+  useWindowDimensions,
 } from "react-native";
 import {
   AppPressable as Pressable,
@@ -22,6 +23,8 @@ import {
 export default function AppTabs() {
   const pathname = usePathname();
   const isSettingsRoute = pathname === "/explore";
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width < 380 || fontScale > 1.15;
 
   return (
     <SafeAreaView style={styles.container} edges={["top", "bottom"]}>
@@ -32,9 +35,9 @@ export default function AppTabs() {
           <TabTrigger name="explore" href={"/explore" as Href} />
         </TabList>
 
-        <View style={styles.appBar}>
+        <View style={[styles.appBar, compact && styles.appBarCompact]}>
           <Pressable
-            style={styles.brand}
+            style={[styles.brand, compact && styles.brandCompact]}
             onPress={() => router.replace("/")}
             accessibilityRole="button"
             accessibilityLabel="Go to ExpiryBox home"
@@ -42,22 +45,29 @@ export default function AppTabs() {
             <Image
               source={require("@/assets/images/favicon.png")}
               style={styles.brandLogo}
-              accessibilityLabel="ExpiryBox logo"
+              accessible={false}
             />
-            <Text style={styles.brandName}>ExpiryBox</Text>
+            <Text
+              style={[styles.brandName, compact && styles.brandNameCompact]}
+              numberOfLines={1}
+            >
+              ExpiryBox
+            </Text>
           </Pressable>
 
-          <View style={styles.navigation}>
+          <View style={[styles.navigation, compact && styles.navigationCompact]}>
             <TabTrigger name="home" asChild>
               <TabButton
                 label="Home"
                 icon={require("@/assets/images/tabIcons/home.png")}
+                compact={compact}
               />
             </TabTrigger>
             <TabTrigger name="calendar" asChild>
               <TabButton
                 label="Calendar"
                 icon={require("@/assets/images/tabIcons/calendar.png")}
+                compact={compact}
               />
             </TabTrigger>
           </View>
@@ -81,6 +91,7 @@ export default function AppTabs() {
                 styles.settingsIcon,
                 isSettingsRoute && styles.settingsIconActive,
               ]}
+              accessible={false}
             >
               ⚙
             </Text>
@@ -97,12 +108,14 @@ type TabButtonProps = Omit<TabTriggerSlotProps, "ref"> & {
   ref?: ComponentProps<typeof Pressable>["ref"];
   label: string;
   icon: ImageSourcePropType;
+  compact: boolean;
 };
 
 function TabButton({
   isFocused,
   label,
   icon,
+  compact,
   ref,
   ...props
 }: TabButtonProps) {
@@ -114,12 +127,14 @@ function TabButton({
       accessibilityState={{ selected: isFocused }}
       style={({ pressed }) => [
         styles.tabButton,
+        compact && styles.tabButtonCompact,
         isFocused && styles.tabButtonSelected,
         pressed && styles.tabButtonPressed,
       ]}
     >
       <Image
         source={icon}
+        accessible={false}
         style={[
           styles.tabIcon,
           isFocused && styles.tabIconSelected,
@@ -128,6 +143,7 @@ function TabButton({
       <Text
         style={[
           styles.tabLabel,
+          compact && styles.tabLabelCompact,
           isFocused && styles.tabLabelSelected,
         ]}
       >
@@ -155,10 +171,18 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     gap: 6,
   },
+  appBarCompact: {
+    paddingHorizontal: 8,
+    gap: 4,
+  },
   brand: {
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
+  },
+  brandCompact: {
+    gap: 4,
+    maxWidth: 105,
   },
   brandLogo: {
     width: 30,
@@ -172,11 +196,18 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     letterSpacing: -0.2,
   },
+  brandNameCompact: {
+    fontSize: 12,
+    flexShrink: 1,
+  },
   navigation: {
     flex: 1,
     flexDirection: "row",
     justifyContent: "center",
     gap: 2,
+  },
+  navigationCompact: {
+    gap: 0,
   },
   tabButton: {
     flexDirection: "row",
@@ -187,6 +218,14 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderBottomWidth: 2,
     borderBottomColor: "transparent",
+  },
+  tabButtonCompact: {
+    flexDirection: "column",
+    minWidth: 44,
+    minHeight: 48,
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+    gap: 1,
   },
   tabButtonSelected: {
     borderBottomColor: "#5B47C2",
@@ -207,6 +246,9 @@ const styles = StyleSheet.create({
     color: "#707482",
     fontSize: 12,
     fontWeight: "600",
+  },
+  tabLabelCompact: {
+    fontSize: 10,
   },
   tabLabelSelected: {
     color: "#372A79",

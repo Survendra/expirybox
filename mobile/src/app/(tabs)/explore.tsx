@@ -26,6 +26,7 @@ import { VALID_ALERT_OFFSETS } from "@/storage/preferences";
 import { useAppPreferences } from "@/components/app-preferences-provider";
 import {
   AppAlert as Alert,
+  AppLoadingText,
   AppPressable as Pressable,
   AppScrollView as ScrollView,
   AppScreenHeader,
@@ -562,7 +563,7 @@ export default function SettingsScreen() {
         <Text style={styles.sectionTitle}>Security & Privacy</Text>
 
         <View style={styles.card}>
-          <Text style={styles.cardIcon}>🔐</Text>
+          <Text style={styles.cardIcon} accessible={false}>🔐</Text>
           <Text style={styles.cardTitle}>Biometric App Lock</Text>
           <Text style={styles.cardDescription}>
             Protect your reminders using fingerprint or face authentication.
@@ -609,7 +610,9 @@ export default function SettingsScreen() {
           </View>
 
           {biometricLoading && (
-            <Text style={styles.loadingText}>Checking security setting...</Text>
+            <AppLoadingText style={styles.loadingText}>
+              Checking security setting...
+            </AppLoadingText>
           )}
         </View>
       </View>
@@ -618,7 +621,7 @@ export default function SettingsScreen() {
         <Text style={styles.sectionTitle}>Data & Backup</Text>
 
         <View style={styles.card}>
-          <Text style={styles.cardIcon}>📤</Text>
+          <Text style={styles.cardIcon} accessible={false}>📤</Text>
           <Text style={styles.cardTitle}>Export Backup</Text>
           <Text style={styles.cardDescription}>
             Create a JSON backup of all your reminders and save
@@ -632,6 +635,10 @@ export default function SettingsScreen() {
             ]}
             onPress={handleExport}
             disabled={working}
+            accessibilityState={{
+              busy: backupOperation === "export",
+              disabled: working,
+            }}
           >
             <Text style={styles.primaryButtonText}>
               {backupOperation === "export" ? "Exporting..." : "Export Backup"}
@@ -640,7 +647,7 @@ export default function SettingsScreen() {
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.cardIcon}>📥</Text>
+          <Text style={styles.cardIcon} accessible={false}>📥</Text>
           <Text style={styles.cardTitle}>Restore Backup</Text>
           <Text style={styles.cardDescription}>
             Import reminders from an existing ExpiryBox JSON
@@ -654,6 +661,10 @@ export default function SettingsScreen() {
             ]}
             onPress={handleRestore}
             disabled={working}
+            accessibilityState={{
+              busy: backupOperation === "restore",
+              disabled: working,
+            }}
           >
             <Text style={styles.secondaryButtonText}>
               {backupOperation === "restore"

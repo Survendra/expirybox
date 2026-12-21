@@ -3,10 +3,7 @@ import {
   AppState,
   DeviceEventEmitter,
   Platform,
-  Pressable,
   StyleSheet,
-  Text,
-  View,
   useColorScheme,
 } from 'react-native';
 
@@ -28,6 +25,11 @@ import * as Notifications from 'expo-notifications';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { AppPreferencesProvider } from '@/components/app-preferences-provider';
+import {
+  AppPressable as Pressable,
+  AppText as Text,
+  AppView as View,
+} from '@/components/app-primitives';
 import { getBiometricStatus } from '@/storage/biometric';
 import { sanitizeScheduledReminderNotifications } from '@/storage/notifications';
 
