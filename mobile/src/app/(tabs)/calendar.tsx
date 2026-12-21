@@ -24,6 +24,7 @@ const COLORS = {
   soon: "#D97706",
   active: "#15803D",
 };
+const EMPTY_STATUS_COLORS: string[] = [];
 
 function parseExpiryDate(value: string): Date | null {
   const [day, month, year] = value.split("/").map(Number);
@@ -52,12 +53,12 @@ function dateKey(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-function getExpiryStatus(expiryDate: Date) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
+function getExpiryStatus(
+  expiryDate: Date,
+  todayTime: number
+) {
   const days = Math.round(
-    (expiryDate.getTime() - today.getTime()) /
+    (expiryDate.getTime() - todayTime) /
       (1000 * 60 * 60 * 24)
   );
 
@@ -101,6 +102,16 @@ function getCategoryIcon(category: string) {
 
   return icons[category] ?? "📦";
 }
+
+type ReminderCalendarEntry = {
+  reminder: Reminder;
+  status: ReturnType<typeof getExpiryStatus>;
+};
+
+type ReminderCalendarGroup = {
+  entries: ReminderCalendarEntry[];
+  colors: string[];
+};
 
 export default function CalendarScreen() {
   const { preferences } = useAppPreferences();
@@ -151,28 +162,36 @@ export default function CalendarScreen() {
     }, [loadReminders])
   );
 
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const todayTime = today.getTime();
+  const todayKey = dateKey(today);
+
   const remindersByDate = useMemo(() => {
-    const grouped: Record<string, Reminder[]> = {};
+    const grouped: Record<string, ReminderCalendarGroup> = {};
 
-    reminders.forEach((reminder) => {
+    for (const reminder of reminders) {
       const expiry = parseExpiryDate(reminder.expiryDate);
-
-      if (!expiry) return;
+      if (!expiry) continue;
 
       const key = dateKey(expiry);
+      const status = getExpiryStatus(expiry, todayTime);
 
       if (!grouped[key]) {
-        grouped[key] = [];
+        grouped[key] = { entries: [], colors: [] };
       }
 
-      grouped[key].push(reminder);
-    });
+      grouped[key].entries.push({ reminder, status });
+      if (!grouped[key].colors.includes(status.color)) {
+        grouped[key].colors.push(status.color);
+      }
+    }
 
     return grouped;
-  }, [reminders]);
+  }, [reminders, todayTime]);
 
-  const selectedReminders =
-    remindersByDate[dateKey(selectedDate)] ?? [];
+  const selectedDateKey = dateKey(selectedDate);
+  const selectedEntries = remindersByDate[selectedDateKey]?.entries ?? [];
 
   const calendarDays = useMemo(() => {
     const year = visibleMonth.getFullYear();
@@ -221,9 +240,6 @@ export default function CalendarScreen() {
     setSelectedDate(today);
   };
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const todayKey = dateKey(today);
   const canAddReminder = selectedDate >= today;
 
   return (
@@ -284,18 +300,10 @@ export default function CalendarScreen() {
 
         <View style={styles.calendarGrid}>
           {calendarDays.map(({ date, currentMonth, key }) => {
-            const dayReminders = remindersByDate[key] ?? [];
-            const selected = key === dateKey(selectedDate);
+            const dayGroup = remindersByDate[key];
+            const selected = key === selectedDateKey;
             const isToday = key === todayKey;
-
-            const statuses = dayReminders.map((reminder) => {
-              const expiry = parseExpiryDate(reminder.expiryDate);
-              return expiry ? getExpiryStatus(expiry) : null;
-            }).filter(Boolean);
-
-            const uniqueColors = [
-              ...new Set(statuses.map((status) => status!.color)),
-            ];
+            const uniqueColors = dayGroup?.colors ?? EMPTY_STATUS_COLORS;
 
             return (
               <Pressable
@@ -331,7 +339,7 @@ export default function CalendarScreen() {
                 </Text>
 
                 <View style={styles.dotsRow}>
-                  {uniqueColors.slice(0, 3).map((color, index) => (
+                  {uniqueColors.map((color, index) => (
                     <View
                       key={`${key}-${index}`}
                       style={[
@@ -373,7 +381,7 @@ export default function CalendarScreen() {
 
         <View style={styles.countBadge}>
           <Text style={styles.countText}>
-            {selectedReminders.length}
+            {selectedEntries.length}
           </Text>
         </View>
       </View>
@@ -400,7 +408,7 @@ export default function CalendarScreen() {
             <Text style={styles.addButtonText}>Retry</Text>
           </Pressable>
         </View>
-      ) : selectedReminders.length === 0 ? (
+      ) : selectedEntries.length === 0 ? (
         <View style={styles.emptyCard}>
           <Text style={styles.emptyIcon}>📅</Text>
           <Text style={styles.emptyTitle}>
@@ -423,13 +431,7 @@ export default function CalendarScreen() {
           )}
         </View>
       ) : (
-        selectedReminders.map((reminder) => {
-          const expiry = parseExpiryDate(reminder.expiryDate);
-
-          if (!expiry) return null;
-
-          const status = getExpiryStatus(expiry);
-
+        selectedEntries.map(({ reminder, status }) => {
           return (
             <Pressable
               key={reminder.id}

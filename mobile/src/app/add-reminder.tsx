@@ -3,7 +3,7 @@ import {
   StyleSheet,
 } from "react-native";
 import * as Crypto from "expo-crypto";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { saveReminder, type ReminderAlert } from "@/storage/reminders";
@@ -79,7 +79,7 @@ function getCustomAlertValidationError(
 }
 
 export default function AddReminderScreen() {
-  const { preferences } = useAppPreferences();
+  const { preferences, loading: preferencesLoading } = useAppPreferences();
   const { expiryDate: initialExpiryDate } = useLocalSearchParams<{
     expiryDate?: string;
   }>();
@@ -93,6 +93,7 @@ export default function AddReminderScreen() {
   const [selectedPresets, setSelectedPresets] = useState<number[]>(
     () => preferences.defaultAlertOffsets
   );
+  const hasLoadedDefaultAlerts = useRef(false);
   const [presetSelectionError, setPresetSelectionError] =
     useState<string | null>(null);
 
@@ -110,6 +111,13 @@ export default function AddReminderScreen() {
 
   const [showCustomDatePicker, setShowCustomDatePicker] = useState(false);
   const [showCustomTimePicker, setShowCustomTimePicker] = useState(false);
+
+  useEffect(() => {
+    if (preferencesLoading || hasLoadedDefaultAlerts.current) return;
+
+    setSelectedPresets(preferences.defaultAlertOffsets);
+    hasLoadedDefaultAlerts.current = true;
+  }, [preferences.defaultAlertOffsets, preferencesLoading]);
 
   const invalidSelectedPreset = expiryDate
     ? selectedPresets.find(

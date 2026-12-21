@@ -1,12 +1,14 @@
 import {
+  FlatList,
   StyleSheet,
+  type ListRenderItemInfo,
 } from "react-native";
 import {
   router,
   useFocusEffect,
   useLocalSearchParams,
 } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import {
   getReminders,
@@ -14,7 +16,6 @@ import {
 } from "@/storage/reminders";
 import {
   AppPressable as Pressable,
-  AppScrollView as ScrollView,
   AppSafeAreaView as SafeAreaView,
   AppScreenHeader,
   AppText as Text,
@@ -22,21 +23,7 @@ import {
   AppView as View,
 } from "@/components/app-primitives";
 
-function getExpiryText(expiryDate: string) {
-  const [day, month, year] = expiryDate.split("/").map(Number);
-
-  const today = new Date();
-  const expiry = new Date(year, month - 1, day);
-
-  today.setHours(0, 0, 0, 0);
-  expiry.setHours(0, 0, 0, 0);
-
-  const difference = expiry.getTime() - today.getTime();
-
-  const days = Math.ceil(
-    difference / (1000 * 60 * 60 * 24)
-  );
-
+function getExpiryText(days: number) {
   if (days < 0) {
     return `Expired ${Math.abs(days)} days ago`;
   }
@@ -52,21 +39,7 @@ function getExpiryText(expiryDate: string) {
   return `Expires in ${days} days`;
 }
 
-function getExpiryStatus(expiryDate: string) {
-  const [day, month, year] = expiryDate.split("/").map(Number);
-
-  const today = new Date();
-  const expiry = new Date(year, month - 1, day);
-
-  today.setHours(0, 0, 0, 0);
-  expiry.setHours(0, 0, 0, 0);
-
-  const difference = expiry.getTime() - today.getTime();
-
-  const days = Math.ceil(
-    difference / (1000 * 60 * 60 * 24)
-  );
-
+function getExpiryStatus(days: number) {
   if (days < 0) {
     return {
       label: "Expired",
@@ -109,9 +82,23 @@ function getCategoryIcon(category: string) {
 }
 
 type ReminderListFilter = "all" | "soon" | "expired";
+type ReminderWithExpiryDays = {
+  reminder: Reminder;
+  days: number;
+};
 
 function getInitialFilter(value?: string): ReminderListFilter {
   return value === "soon" || value === "expired" ? value : "all";
+}
+
+function getDaysUntilExpiry(expiryDate: string, todayTime: number): number {
+  const [day, month, year] = expiryDate.split("/").map(Number);
+  const expiry = new Date(year, month - 1, day);
+  expiry.setHours(0, 0, 0, 0);
+
+  return Math.ceil(
+    (expiry.getTime() - todayTime) / (1000 * 60 * 60 * 24)
+  );
 }
 
 export default function AllRemindersScreen() {
@@ -182,237 +169,213 @@ export default function AllRemindersScreen() {
     }, [loadReminders])
   );
 
-  const filteredReminders = reminders.filter((reminder) => {
-  const searchTerm = search.trim().toLowerCase();
-
-  const matchesSearch =
-    reminder.name.toLowerCase().includes(searchTerm) ||
-    reminder.category.toLowerCase().includes(searchTerm);
-
-  const [day, month, year] =
-    reminder.expiryDate.split("/").map(Number);
-
   const today = new Date();
-  const expiry = new Date(year, month - 1, day);
-
   today.setHours(0, 0, 0, 0);
-  expiry.setHours(0, 0, 0, 0);
+  const todayTime = today.getTime();
+  const filteredReminders = useMemo(() => {
+    const searchTerm = search.trim().toLowerCase();
 
-  const days = Math.ceil(
-    (expiry.getTime() - today.getTime()) /
-      (1000 * 60 * 60 * 24)
+    const filtered: ReminderWithExpiryDays[] = [];
+
+    for (const reminder of reminders) {
+      const matchesSearch =
+        reminder.name.toLowerCase().includes(searchTerm) ||
+        reminder.category.toLowerCase().includes(searchTerm);
+      if (!matchesSearch) continue;
+
+      const days = getDaysUntilExpiry(reminder.expiryDate, todayTime);
+      const matchesFilter =
+        filter === "all" ||
+        (filter === "soon" && days >= 0 && days <= 30) ||
+        (filter === "expired" && days < 0);
+
+      if (matchesFilter) filtered.push({ reminder, days });
+    }
+
+    return filtered;
+  }, [filter, reminders, search, todayTime]);
+
+  const listData = loading || loadError ? [] : filteredReminders;
+  const renderReminder = useCallback(
+    ({ item }: ListRenderItemInfo<ReminderWithExpiryDays>) => {
+      const { reminder, days } = item;
+      const status = getExpiryStatus(days);
+
+      return (
+        <Pressable
+          style={styles.card}
+          onPress={() =>
+            router.push({
+              pathname: "/reminder/[id]",
+              params: { id: reminder.id },
+            })
+          }
+        >
+          <View style={styles.iconContainer}>
+            <Text style={styles.icon}>
+              {getCategoryIcon(reminder.category)}
+            </Text>
+          </View>
+
+          <View style={styles.info}>
+            <Text style={styles.name} translate={false}>
+              {reminder.name}
+            </Text>
+
+            <View style={styles.categoryRow}>
+              <Text style={styles.category}>{reminder.category}</Text>
+
+              {(reminder.alerts
+                ? reminder.alerts.some((alert) => alert.enabled)
+                : !!reminder.notificationId) && (
+                <Text style={styles.notificationIcon}>🔔</Text>
+              )}
+            </View>
+
+            <Text style={[styles.expiry, { color: status.color }]}>
+              {getExpiryText(days)}
+            </Text>
+          </View>
+
+          <View
+            style={[
+              styles.statusBadge,
+              { backgroundColor: status.backgroundColor },
+            ]}
+          >
+            <Text style={[styles.statusText, { color: status.color }]}>
+              {status.label}
+            </Text>
+          </View>
+        </Pressable>
+      );
+    },
+    []
   );
-
-  const matchesFilter =
-    filter === "all" ||
-    (filter === "soon" && days >= 0 && days <= 30) ||
-    (filter === "expired" && days < 0);
-
-  return matchesSearch && matchesFilter;
-});
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
-      <ScrollView
+      <FlatList
+        data={listData}
         style={styles.container}
         contentContainerStyle={styles.content}
-      >
-        <AppScreenHeader
-          title="All Reminders"
-          subtitle={`${reminders.length} reminder${reminders.length !== 1 ? "s" : ""}`}
-          onBack={() => router.replace("/")}
-        />
+        keyExtractor={(item) => item.reminder.id}
+        renderItem={renderReminder}
+        ListHeaderComponent={
+          <>
+            <AppScreenHeader
+              title="All Reminders"
+              subtitle={`${reminders.length} reminder${reminders.length !== 1 ? "s" : ""}`}
+              onBack={() => router.replace("/")}
+            />
 
-      <View style={styles.searchContainer}>
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search reminders..."
-          placeholderTextColor="#999999"
-          value={search}
-          onChangeText={setSearch}
-        />
-      </View>
+            <View style={styles.searchContainer}>
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Search reminders..."
+                placeholderTextColor="#999999"
+                value={search}
+                onChangeText={setSearch}
+              />
+            </View>
 
-      <View style={styles.filterRow}>
-        <Pressable
-          style={[
-            styles.filterButton,
-            filter === "all" && styles.activeFilter,
-          ]}
-          onPress={() => updateFilter("all")}
-        >
-          <Text
-            style={[
-              styles.filterText,
-              filter === "all" && styles.activeFilterText,
-            ]}
-          >
-            All
-          </Text>
-        </Pressable>
-
-        <Pressable
-          style={[
-            styles.filterButton,
-            filter === "soon" && styles.activeFilter,
-          ]}
-          onPress={() => updateFilter("soon")}
-        >
-          <Text
-            style={[
-              styles.filterText,
-              filter === "soon" && styles.activeFilterText,
-            ]}
-          >
-            Expiring Soon
-          </Text>
-        </Pressable>
-
-        <Pressable
-          style={[
-            styles.filterButton,
-            filter === "expired" && styles.activeFilter,
-          ]}
-          onPress={() => updateFilter("expired")}
-        >
-          <Text
-            style={[
-              styles.filterText,
-              filter === "expired" && styles.activeFilterText,
-            ]}
-          >
-            Expired
-          </Text>
-        </Pressable>
-      </View>
-
-      {loading ? (
-        <View style={styles.emptyState}>
-          <Text style={styles.emptyText}>
-            Loading reminders...
-          </Text>
-        </View>
-      ) : loadError ? (
-        <View style={styles.emptyState}>
-          <Text style={styles.emptyTitle}>
-            Unable to load reminders
-          </Text>
-
-          <Text style={styles.emptyText}>
-            Check your storage and try again.
-          </Text>
-
-          <Pressable
-            style={styles.addButton}
-            onPress={() => void loadReminders()}
-          >
-            <Text style={styles.addButtonText}>
-              Retry
-            </Text>
-          </Pressable>
-        </View>
-      ) : filteredReminders.length === 0 ? (
-        <View style={styles.emptyState}>
-            <Text style={styles.emptyIcon}>
-                {reminders.length === 0 ? "📅" : "🔍"}
-            </Text>
-
-            <Text style={styles.emptyTitle}>
-                {reminders.length === 0
-                ? "No reminders yet"
-                : "No reminders found"}
-            </Text>
-
-            <Text style={styles.emptyText}>
-                {reminders.length === 0
-                ? "Add your first expiry reminder to get started."
-                : "Try a different search or filter."}
-            </Text>
-
-            {reminders.length === 0 && (
-                <Pressable
-                style={styles.addButton}
-                onPress={() => router.push("/add-reminder")}
-                >
-                <Text style={styles.addButtonText}>
-                    + Add Reminder
-                </Text>
-                </Pressable>
-            )}
-        </View>
-      ) : (
-        filteredReminders.map((reminder) => {
-          const status = getExpiryStatus(
-            reminder.expiryDate
-          );
-
-          return (
-            <Pressable
-              key={reminder.id}
-              style={styles.card}
-              onPress={() =>
-                router.push({
-                  pathname: "/reminder/[id]",
-                  params: { id: reminder.id },
-                })
-              }
-            >
-              <View style={styles.iconContainer}>
-                <Text style={styles.icon}>
-                  {getCategoryIcon(reminder.category)}
-                </Text>
-              </View>
-
-              <View style={styles.info}>
-                <Text style={styles.name} translate={false}>
-                  {reminder.name}
-                </Text>
-
-                <View style={styles.categoryRow}>
-                  <Text style={styles.category}>
-                    {reminder.category}
-                  </Text>
-
-                  {(reminder.alerts
-                    ? reminder.alerts.some((alert) => alert.enabled)
-                    : !!reminder.notificationId) && (
-                    <Text style={styles.notificationIcon}>🔔</Text>
-                  )}
-                </View>
-
-                <Text
-                  style={[
-                    styles.expiry,
-                    { color: status.color },
-                  ]}
-                >
-                  {getExpiryText(reminder.expiryDate)}
-                </Text>
-              </View>
-
-              <View
+            <View style={styles.filterRow}>
+              <Pressable
                 style={[
-                  styles.statusBadge,
-                  {
-                    backgroundColor:
-                      status.backgroundColor,
-                  },
+                  styles.filterButton,
+                  filter === "all" && styles.activeFilter,
                 ]}
+                onPress={() => updateFilter("all")}
               >
                 <Text
                   style={[
-                    styles.statusText,
-                    { color: status.color },
+                    styles.filterText,
+                    filter === "all" && styles.activeFilterText,
                   ]}
                 >
-                  {status.label}
+                  All
                 </Text>
-              </View>
+              </Pressable>
+
+              <Pressable
+                style={[
+                  styles.filterButton,
+                  filter === "soon" && styles.activeFilter,
+                ]}
+                onPress={() => updateFilter("soon")}
+              >
+                <Text
+                  style={[
+                    styles.filterText,
+                    filter === "soon" && styles.activeFilterText,
+                  ]}
+                >
+                  Expiring Soon
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={[
+                  styles.filterButton,
+                  filter === "expired" && styles.activeFilter,
+                ]}
+                onPress={() => updateFilter("expired")}
+              >
+                <Text
+                  style={[
+                    styles.filterText,
+                    filter === "expired" && styles.activeFilterText,
+                  ]}
+                >
+                  Expired
+                </Text>
+              </Pressable>
+            </View>
+          </>
+        }
+        ListEmptyComponent={loading ? (
+          <View style={styles.emptyState}>
+            <Text style={styles.emptyText}>Loading reminders...</Text>
+          </View>
+        ) : loadError ? (
+          <View style={styles.emptyState}>
+            <Text style={styles.emptyTitle}>Unable to load reminders</Text>
+            <Text style={styles.emptyText}>
+              Check your storage and try again.
+            </Text>
+            <Pressable
+              style={styles.addButton}
+              onPress={() => void loadReminders()}
+            >
+              <Text style={styles.addButtonText}>Retry</Text>
             </Pressable>
-          );
-        })
-      )}
-      </ScrollView>
+          </View>
+        ) : (
+          <View style={styles.emptyState}>
+            <Text style={styles.emptyIcon}>
+              {reminders.length === 0 ? "📅" : "🔍"}
+            </Text>
+            <Text style={styles.emptyTitle}>
+              {reminders.length === 0
+                ? "No reminders yet"
+                : "No reminders found"}
+            </Text>
+            <Text style={styles.emptyText}>
+              {reminders.length === 0
+                ? "Add your first expiry reminder to get started."
+                : "Try a different search or filter."}
+            </Text>
+            {reminders.length === 0 && (
+              <Pressable
+                style={styles.addButton}
+                onPress={() => router.push("/add-reminder")}
+              >
+                <Text style={styles.addButtonText}>+ Add Reminder</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+      />
     </SafeAreaView>
   );
 }

@@ -20,6 +20,8 @@ import {
   forwardRef,
   type ComponentRef,
   type ReactNode,
+  useMemo,
+  useSyncExternalStore,
 } from "react";
 import { useColorScheme } from "react-native";
 import {
@@ -28,9 +30,9 @@ import {
 } from "react-native-safe-area-context";
 import {
   getActiveLanguage,
+  subscribeToActiveLanguage,
   translateText,
 } from "@/constants/translations";
-import { useAppPreferences } from "@/components/app-preferences-provider";
 
 const darkColorMap: Record<string, string> = {
   "#FFFFFF": "#1C1D22",
@@ -97,9 +99,9 @@ function mapStyle<T extends ViewStyle | TextStyle>(
   if (!isDark) return style;
 
   const flattened = StyleSheet.flatten(style);
-  if (!flattened) return flattened;
-
-  const mapped = { ...flattened } as Record<string, unknown>;
+  if (!flattened) return style;
+  const flattenedValues = flattened as Record<string, unknown>;
+  let mapped: Record<string, unknown> | undefined;
 
   for (const key of [
     "backgroundColor",
@@ -108,14 +110,33 @@ function mapStyle<T extends ViewStyle | TextStyle>(
     "tintColor",
     "color",
   ] as const) {
-    const color = mapped[key];
+    const color = flattenedValues[key];
 
     if (typeof color === "string") {
-      mapped[key] = darkColorMap[color.toUpperCase()] ?? color;
+      const darkColor = darkColorMap[color.toUpperCase()];
+      if (darkColor && darkColor !== color) {
+        mapped ??= { ...flattened };
+        mapped[key] = darkColor;
+      }
     }
   }
 
-  return mapped as T;
+  return (mapped ?? style) as StyleProp<T>;
+}
+
+function useMappedStyle<T extends ViewStyle | TextStyle>(
+  style: StyleProp<T>,
+  isDark: boolean
+): StyleProp<T> {
+  return useMemo(() => mapStyle(style, isDark), [style, isDark]);
+}
+
+function useAppLanguage() {
+  return useSyncExternalStore(
+    subscribeToActiveLanguage,
+    getActiveLanguage,
+    getActiveLanguage
+  );
 }
 
 function translateChildren(
@@ -135,11 +156,12 @@ function translateChildren(
 
 export function AppView({ style, ...props }: ViewProps) {
   const colorScheme = useColorScheme();
+  const mappedStyle = useMappedStyle(style, colorScheme === "dark");
 
   return (
     <View
       {...props}
-      style={mapStyle(style, colorScheme === "dark")}
+      style={mappedStyle}
     />
   );
 }
@@ -155,16 +177,19 @@ export function AppText({
   ...props
 }: AppTextProps) {
   const colorScheme = useColorScheme();
-  const { preferences } = useAppPreferences();
+  const language = useAppLanguage();
+  const mappedStyle = useMappedStyle(style, colorScheme === "dark");
+  const translatedChildren = useMemo(
+    () => (translate ? translateChildren(children, language) : children),
+    [children, language, translate]
+  );
 
   return (
     <Text
       {...props}
-      style={mapStyle(style, colorScheme === "dark")}
+      style={mappedStyle}
     >
-      {translate
-        ? translateChildren(children, preferences.language)
-        : children}
+      {translatedChildren}
     </Text>
   );
 }
@@ -178,7 +203,18 @@ export const AppPressable = forwardRef<
     ref
   ) {
     const colorScheme = useColorScheme();
-    const { preferences } = useAppPreferences();
+    const language = useAppLanguage();
+    const isDark = colorScheme === "dark";
+    const mappedStyle = useMemo<PressableProps["style"]>(
+      () => {
+        if (typeof style !== "function") {
+          return mapStyle(style, isDark);
+        }
+
+        return (state) => mapStyle(style(state), isDark);
+      },
+      [isDark, style]
+    );
 
     return (
       <Pressable
@@ -186,19 +222,15 @@ export const AppPressable = forwardRef<
         ref={ref}
         accessibilityLabel={
           accessibilityLabel
-            ? translateText(accessibilityLabel, preferences.language)
+            ? translateText(accessibilityLabel, language)
             : accessibilityLabel
         }
         accessibilityHint={
           accessibilityHint
-            ? translateText(accessibilityHint, preferences.language)
+            ? translateText(accessibilityHint, language)
             : accessibilityHint
         }
-        style={
-          typeof style === "function"
-            ? (state) => mapStyle(style(state), colorScheme === "dark")
-            : mapStyle(style, colorScheme === "dark")
-        }
+        style={mappedStyle}
       />
     );
   }
@@ -242,15 +274,17 @@ export function AppScreenHeader({
 
 export function AppScrollView({ style, contentContainerStyle, ...props }: ScrollViewProps) {
   const colorScheme = useColorScheme();
+  const mappedStyle = useMappedStyle(style, colorScheme === "dark");
+  const mappedContentContainerStyle = useMappedStyle(
+    contentContainerStyle,
+    colorScheme === "dark"
+  );
 
   return (
     <ScrollView
       {...props}
-      style={mapStyle(style, colorScheme === "dark")}
-      contentContainerStyle={mapStyle(
-        contentContainerStyle,
-        colorScheme === "dark"
-      )}
+      style={mappedStyle}
+      contentContainerStyle={mappedContentContainerStyle}
     />
   );
 }
@@ -309,30 +343,33 @@ export function AppTextInput({
   ...props
 }: TextInputProps) {
   const colorScheme = useColorScheme();
-  const { preferences } = useAppPreferences();
+  const language = useAppLanguage();
+  const isDark = colorScheme === "dark";
+  const mappedStyle = useMemo(
+    () =>
+      mapStyle(
+        isDark ? [{ color: "#F5F5F6" }, style] : style,
+        isDark
+      ),
+    [isDark, style]
+  );
 
   return (
     <TextInput
       {...props}
       placeholder={
         placeholder
-          ? translateText(placeholder, preferences.language)
+          ? translateText(placeholder, language)
           : placeholder
       }
       accessibilityLabel={
         accessibilityLabel
-          ? translateText(accessibilityLabel, preferences.language)
+          ? translateText(accessibilityLabel, language)
           : accessibilityLabel
       }
-      style={mapStyle(
-        [
-          { color: colorScheme === "dark" ? "#F5F5F6" : undefined },
-          style,
-        ],
-        colorScheme === "dark"
-      )}
+      style={mappedStyle}
       placeholderTextColor={
-        colorScheme === "dark"
+        isDark
           ? typeof placeholderTextColor === "string"
             ? darkColorMap[placeholderTextColor.toUpperCase()] ??
               placeholderTextColor
@@ -345,11 +382,12 @@ export function AppTextInput({
 
 export function AppSafeAreaView({ style, ...props }: SafeAreaViewProps) {
   const colorScheme = useColorScheme();
+  const mappedStyle = useMappedStyle(style, colorScheme === "dark");
 
   return (
     <SafeAreaView
       {...props}
-      style={mapStyle(style, colorScheme === "dark")}
+      style={mappedStyle}
     />
   );
 }

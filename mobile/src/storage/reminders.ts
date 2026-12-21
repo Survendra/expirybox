@@ -35,6 +35,7 @@ const REMINDER_ALERT_DATE_FORMAT_MIGRATION_KEY =
   "reminder_alert_date_format_v1";
 
 let storageQueue: Promise<void> = Promise.resolve();
+let databaseMigrationsPromise: Promise<void> | null = null;
 
 function withStorageLock<T>(
   operation: () => Promise<T>
@@ -368,9 +369,19 @@ async function migrateReminderAlertDateFormat(
 
 async function readyDatabase() {
   const db = await getDatabase();
-  await migrateLegacyStorage(db);
-  await migrateReminderDateFormat(db);
-  await migrateReminderAlertDateFormat(db);
+
+  if (!databaseMigrationsPromise) {
+    databaseMigrationsPromise = (async () => {
+      await migrateLegacyStorage(db);
+      await migrateReminderDateFormat(db);
+      await migrateReminderAlertDateFormat(db);
+    })().catch((error) => {
+      databaseMigrationsPromise = null;
+      throw error;
+    });
+  }
+
+  await databaseMigrationsPromise;
   return db;
 }
 

@@ -1,6 +1,7 @@
 export type AppLanguage = "en" | "hi";
 
 let activeLanguage: AppLanguage = "en";
+const languageListeners = new Set<() => void>();
 
 const hindiText: Record<string, string> = {
   "Home": "होम",
@@ -224,11 +225,23 @@ const hindiText: Record<string, string> = {
 };
 
 export function setActiveLanguage(language: AppLanguage): void {
+  if (activeLanguage === language) return;
+
   activeLanguage = language;
+  for (const listener of languageListeners) {
+    listener();
+  }
 }
 
 export function getActiveLanguage(): AppLanguage {
   return activeLanguage;
+}
+
+export function subscribeToActiveLanguage(
+  listener: () => void
+): () => void {
+  languageListeners.add(listener);
+  return () => languageListeners.delete(listener);
 }
 
 export function translateText(

@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Appearance, StyleSheet, View } from "react-native";
 import {
   createContext,
   useCallback,
@@ -9,7 +10,6 @@ import {
   useState,
   type PropsWithChildren,
 } from "react";
-import { Appearance } from "react-native";
 import {
   APP_PREFERENCES_KEY,
   getAppPreferences,
@@ -119,7 +119,16 @@ export function AppPreferencesProvider({
 
   return (
     <AppPreferencesContext.Provider value={value}>
-      {loading ? null : children}
+      <View
+        style={styles.content}
+        pointerEvents={loading ? "none" : "auto"}
+        accessibilityElementsHidden={loading}
+        importantForAccessibility={
+          loading ? "no-hide-descendants" : "auto"
+        }
+      >
+        {children}
+      </View>
     </AppPreferencesContext.Provider>
   );
 }
@@ -135,3 +144,9 @@ export function useAppPreferences(): AppPreferencesContextValue {
 
   return context;
 }
+
+const styles = StyleSheet.create({
+  content: {
+    flex: 1,
+  },
+});
