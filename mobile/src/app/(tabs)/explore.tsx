@@ -28,6 +28,7 @@ import {
   AppAlert as Alert,
   AppPressable as Pressable,
   AppScrollView as ScrollView,
+  AppScreenHeader,
   AppText as Text,
   AppView as View,
 } from "@/components/app-primitives";
@@ -386,18 +387,7 @@ export default function SettingsScreen() {
       style={styles.screen}
       contentContainerStyle={styles.content}
     >
-      <View style={styles.header}>
-        <Pressable
-          style={styles.backButton}
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-        >
-          <Text style={styles.backButtonText}>‹</Text>
-        </Pressable>
-
-        <Text style={styles.heading}>Settings</Text>
-      </View>
+      <AppScreenHeader title="Settings" onBack={() => router.back()} />
       <Text style={styles.subtitle}>
         Manage your ExpiryBox security, data and backups.
       </Text>
@@ -688,42 +678,13 @@ const styles = StyleSheet.create({
     backgroundColor: "#F7F8F5",
   },
   content: {
-    padding: 22,
+    padding: 20,
     paddingTop: 12,
     paddingBottom: 40,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  backButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: "#F4F5F8",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  backButtonText: {
-    fontSize: 40,
-    color: "#171717",
-    lineHeight: 30,
-    fontWeight: "500",
-    paddingRight: 14,
-    paddingBottom: 9,
-  },
-  heading: {
-    flex: 1,
-    textAlign: "left",
-    fontSize: 26,
-    fontWeight: "800",
-    color: "#171717",
   },
   subtitle: {
     fontSize: 14,
     color: "#777777",
-    marginTop: 6,
     marginBottom: 30,
   },
   section: {

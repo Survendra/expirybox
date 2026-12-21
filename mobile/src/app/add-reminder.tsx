@@ -19,6 +19,8 @@ import {
   AppAlert as Alert,
   AppPressable as Pressable,
   AppScrollView as ScrollView,
+  AppSafeAreaView as SafeAreaView,
+  AppScreenHeader,
   AppText as Text,
   AppTextInput as TextInput,
   AppView as View,
@@ -420,22 +422,18 @@ export default function AddReminderScreen() {
   };
 
   return (
-    <ScrollView style={styles.container}>
-      <View style={styles.header}>
-        <Pressable onPress={() => router.replace("/")}>
-          <Text style={styles.back}>‹</Text>
-        </Pressable>
+    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+      <ScrollView style={styles.container}>
+        <AppScreenHeader
+          title="Add Reminder"
+          onBack={() => router.replace("/")}
+        />
 
-        <Text style={styles.title}>Add Reminder</Text>
+        <Text style={styles.subtitle}>
+          Keep track of important expiry dates.
+        </Text>
 
-        <View style={{ width: 30 }} />
-      </View>
-
-      <Text style={styles.subtitle}>
-        Keep track of important expiry dates.
-      </Text>
-
-      <View style={styles.form}>
+        <View style={styles.form}>
         <Text style={styles.label}>
           What do you want to remember?
         </Text>
@@ -702,42 +700,27 @@ export default function AddReminderScreen() {
                 {saving ? "Saving..." : "Save Reminder"}
             </Text>
         </Pressable>
-      </View>
-    </ScrollView>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: "#F7F8FA",
+  },
   container: {
     flex: 1,
     backgroundColor: "#F7F8FA",
     paddingHorizontal: 20,
   },
 
-  header: {
-    paddingTop: 55,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-
-  back: {
-    fontSize: 40,
-    color: "#111",
-    lineHeight: 40,
-  },
-
-  title: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: "#111",
-  },
-
   subtitle: {
     color: "#777",
     fontSize: 15,
-    marginTop: 12,
-    marginBottom: 30,
+    marginBottom: 24,
   },
 
   form: {

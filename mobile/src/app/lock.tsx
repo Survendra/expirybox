@@ -5,8 +5,8 @@ import {
 } from "react-native";
 import {
   AppPressable as Pressable,
+  AppSafeAreaView as SafeAreaView,
   AppText as Text,
-  AppView as View,
 } from "@/components/app-primitives";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import {
@@ -80,7 +80,7 @@ export default function LockScreen() {
   }
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container} edges={["top", "bottom"]}>
       <Stack.Screen
         options={{
           headerShown: false,
@@ -108,7 +108,7 @@ export default function LockScreen() {
           </Text>
         )}
       </Pressable>
-    </View>
+    </SafeAreaView>
   );
 }
 

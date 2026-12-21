@@ -13,6 +13,9 @@ import { cancelReminderNotifications } from "@/storage/notifications";
 import {
   AppAlert as Alert,
   AppPressable as Pressable,
+  AppSafeAreaView as SafeAreaView,
+  AppScrollView as ScrollView,
+  AppScreenHeader,
   AppText as Text,
   AppView as View,
 } from "@/components/app-primitives";
@@ -162,57 +165,57 @@ export default function ReminderDetailsScreen() {
 
   if (loading) {
     return (
-      <View style={styles.center}>
-        <Text>Loading...</Text>
-      </View>
+      <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+        <View style={styles.center}>
+          <Text>Loading...</Text>
+        </View>
+      </SafeAreaView>
     );
   }
 
   if (!reminder) {
     return (
-      <View style={styles.center}>
-        <Text style={styles.errorTitle}>
-          {loadError ? "Unable to load reminder" : "Reminder not found"}
-        </Text>
-        <Text style={styles.errorMessage}>
-          {loadError
-            ? "Check your storage and try again."
-            : "This reminder may have been deleted."}
-        </Text>
-
-        <Pressable
-          style={styles.backButton}
-          onPress={() => {
-            if (loadError) {
-              void loadReminder();
-            } else {
-              router.replace("/");
-            }
-          }}
-        >
-          <Text style={styles.backButtonText}>
-            {loadError ? "Retry" : "Go Back"}
+      <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+        <View style={styles.center}>
+          <Text style={styles.errorTitle}>
+            {loadError ? "Unable to load reminder" : "Reminder not found"}
           </Text>
-        </Pressable>
-      </View>
+          <Text style={styles.errorMessage}>
+            {loadError
+              ? "Check your storage and try again."
+              : "This reminder may have been deleted."}
+          </Text>
+
+          <Pressable
+            style={styles.backButton}
+            onPress={() => {
+              if (loadError) {
+                void loadReminder();
+              } else {
+                router.replace("/");
+              }
+            }}
+          >
+            <Text style={styles.backButtonText}>
+              {loadError ? "Retry" : "Go Back"}
+            </Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
     );
   }
 
   const expiryStatus = getExpiryStatus(reminder.expiryDate);
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <Pressable onPress={() => router.replace("/")}>
-          <Text style={styles.back}>‹</Text>
-        </Pressable>
+    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+      <ScrollView style={styles.container}>
+        <AppScreenHeader
+          title="Reminder Details"
+          onBack={() => router.replace("/")}
+        />
 
-        <Text style={styles.title}>Reminder Details</Text>
-
-        <View style={{ width: 30 }} />
-      </View>
-
-      <View style={styles.content}>
+        <View style={styles.content}>
         <View style={styles.iconContainer}>
           <Text style={styles.icon}>
             {getCategoryIcon(reminder.category)}
@@ -410,15 +413,21 @@ export default function ReminderDetailsScreen() {
             {deleting ? "Deleting..." : "Delete Reminder"}
           </Text>
         </Pressable>
-      </View>
-    </View>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: "#F7F8FA",
+  },
   container: {
     flex: 1,
     backgroundColor: "#F7F8FA",
+    paddingHorizontal: 20,
   },
 
   center: {
@@ -428,28 +437,8 @@ const styles = StyleSheet.create({
     backgroundColor: "#F7F8FA",
   },
 
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingTop: 55,
-    paddingBottom: 20,
-  },
-
-  back: {
-    fontSize: 36,
-    color: "#111111",
-  },
-
-  title: {
-    fontSize: 20,
-    fontWeight: "700",
-    color: "#111111",
-  },
-
   content: {
-    padding: 20,
+    paddingVertical: 12,
   },
 
   iconContainer: {

@@ -13,6 +13,8 @@ import {
   AppAlert as Alert,
   AppPressable as Pressable,
   AppScrollView as ScrollView,
+  AppSafeAreaView as SafeAreaView,
+  AppScreenHeader,
   AppText as Text,
   AppTextInput as TextInput,
   AppView as View,
@@ -361,58 +363,57 @@ export default function EditReminderScreen() {
 
   if (!id) {
     return (
-      <View style={styles.center}>
-        <Text style={styles.title}>Reminder not found</Text>
-        <Text style={styles.subtitle}>No reminder ID was provided.</Text>
-        <Pressable onPress={() => router.replace("/")}>
-          <Text style={styles.back}>Go to reminders</Text>
-        </Pressable>
-      </View>
+      <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+        <View style={styles.center}>
+          <Text style={styles.title}>Reminder not found</Text>
+          <Text style={styles.subtitle}>No reminder ID was provided.</Text>
+          <Pressable onPress={() => router.replace("/")}>
+            <Text style={styles.back}>Go to reminders</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
     );
   }
 
   if (!reminder || loadedReminderId !== id) {
     if (loadError) {
       return (
-        <View style={styles.center}>
-          <Text style={styles.title}>Unable to load reminder</Text>
-          <Text style={styles.subtitle}>
-            Check your storage and try again.
-          </Text>
-          <Pressable onPress={() => setLoadAttempt((attempt) => attempt + 1)}>
-            <Text style={styles.back}>Retry</Text>
-          </Pressable>
-          <Pressable onPress={goBack}>
-            <Text style={styles.back}>Go to reminders</Text>
-          </Pressable>
-        </View>
+        <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+          <View style={styles.center}>
+            <Text style={styles.title}>Unable to load reminder</Text>
+            <Text style={styles.subtitle}>
+              Check your storage and try again.
+            </Text>
+            <Pressable onPress={() => setLoadAttempt((attempt) => attempt + 1)}>
+              <Text style={styles.back}>Retry</Text>
+            </Pressable>
+            <Pressable onPress={goBack}>
+              <Text style={styles.back}>Go to reminders</Text>
+            </Pressable>
+          </View>
+        </SafeAreaView>
       );
     }
 
     return (
-      <View style={styles.center}>
-        <Text>Loading...</Text>
-      </View>
+      <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+        <View style={styles.center}>
+          <Text>Loading...</Text>
+        </View>
+      </SafeAreaView>
     );
   }
 
   return (
-    <ScrollView style={styles.container}>
-      <View style={styles.header}>
-        <Pressable onPress={goBack}>
-          <Text style={styles.back}>‹</Text>
-        </Pressable>
+    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+      <ScrollView style={styles.container}>
+        <AppScreenHeader title="Edit Reminder" onBack={goBack} />
 
-        <Text style={styles.title}>Edit Reminder</Text>
+        <Text style={styles.subtitle}>
+          Update your reminder details.
+        </Text>
 
-        <View style={{ width: 30 }} />
-      </View>
-
-      <Text style={styles.subtitle}>
-        Update your reminder details.
-      </Text>
-
-      <View style={styles.form}>
+        <View style={styles.form}>
         <Text style={styles.label}>
           What do you want to remember?
         </Text>
@@ -767,15 +768,21 @@ export default function EditReminderScreen() {
             {saving ? "Saving..." : "Save Changes"}
           </Text>
         </Pressable>
-      </View>
-    </ScrollView>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: "#F7F8FA",
+  },
   container: {
     flex: 1,
     backgroundColor: "#F7F8FA",
+    paddingHorizontal: 20,
   },
 
   center: {
@@ -785,35 +792,26 @@ const styles = StyleSheet.create({
     backgroundColor: "#F7F8FA",
   },
 
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingTop: 55,
-    paddingBottom: 20,
-  },
-
-  back: {
-    fontSize: 36,
-    color: "#111111",
-  },
-
   title: {
     fontSize: 20,
     fontWeight: "700",
     color: "#111111",
   },
 
+  back: {
+    color: "#208AEF",
+    fontSize: 15,
+    fontWeight: "600",
+    paddingVertical: 12,
+  },
+
   subtitle: {
     fontSize: 15,
     color: "#777777",
-    paddingHorizontal: 20,
     marginBottom: 20,
   },
 
   form: {
-    paddingHorizontal: 20,
     paddingBottom: 40,
   },
 

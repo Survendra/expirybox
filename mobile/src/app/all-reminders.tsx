@@ -15,6 +15,8 @@ import {
 import {
   AppPressable as Pressable,
   AppScrollView as ScrollView,
+  AppSafeAreaView as SafeAreaView,
+  AppScreenHeader,
   AppText as Text,
   AppTextInput as TextInput,
   AppView as View,
@@ -210,26 +212,16 @@ export default function AllRemindersScreen() {
 });
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-    >
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => router.replace("/")}
-          style={styles.backButton}
-        >
-          <Text style={styles.backText}>‹</Text>
-        </Pressable>
-
-        <View>
-          <Text style={styles.title}>All Reminders</Text>
-          <Text style={styles.subtitle}>
-            {reminders.length} reminder
-            {reminders.length !== 1 ? "s" : ""}
-          </Text>
-        </View>
-      </View>
+    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.content}
+      >
+        <AppScreenHeader
+          title="All Reminders"
+          subtitle={`${reminders.length} reminder${reminders.length !== 1 ? "s" : ""}`}
+          onBack={() => router.replace("/")}
+        />
 
       <View style={styles.searchContainer}>
         <TextInput
@@ -420,54 +412,24 @@ export default function AllRemindersScreen() {
           );
         })
       )}
-    </ScrollView>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: "#F7F8FA",
+  },
   container: {
     flex: 1,
     backgroundColor: "#F7F8FA",
   },
 
   content: {
-    padding: 24,
-    paddingTop: 60,
+    paddingHorizontal: 20,
     paddingBottom: 40,
-  },
-
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: 28,
-  },
-
-  backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "#111111",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 14,
-  },
-
-  backText: {
-    color: "#FFFFFF",
-    fontSize: 28,
-    lineHeight: 30,
-  },
-
-  title: {
-    fontSize: 25,
-    fontWeight: "700",
-    color: "#111111",
-  },
-
-  subtitle: {
-    marginTop: 3,
-    fontSize: 13,
-    color: "#777777",
   },
 
   card: {

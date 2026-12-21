@@ -152,7 +152,7 @@ const styles = StyleSheet.create({
     borderBottomColor: "#E8EAF0",
     alignItems: "center",
     paddingHorizontal: 12,
-    paddingVertical: 5,
+    paddingVertical: 6,
     gap: 6,
   },
   brand: {
@@ -212,8 +212,8 @@ const styles = StyleSheet.create({
     color: "#372A79",
   },
   settingsButton: {
-    width: 32,
-    height: 32,
+    width: 40,
+    height: 40,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",

@@ -204,6 +204,42 @@ export const AppPressable = forwardRef<
   }
 );
 
+export function AppScreenHeader({
+  title,
+  subtitle,
+  onBack,
+}: {
+  title: string;
+  subtitle?: string;
+  onBack: () => void;
+}) {
+  return (
+    <View style={styles.screenHeader}>
+      <AppPressable
+        style={styles.screenHeaderBackButton}
+        onPress={onBack}
+        accessibilityRole="button"
+        accessibilityLabel="Back"
+      >
+        <AppText style={styles.screenHeaderBackText}>‹</AppText>
+      </AppPressable>
+
+      <View style={styles.screenHeaderTitleContainer}>
+        <AppText style={styles.screenHeaderTitle} numberOfLines={1}>
+          {title}
+        </AppText>
+        {subtitle ? (
+          <AppText style={styles.screenHeaderSubtitle} numberOfLines={1}>
+            {subtitle}
+          </AppText>
+        ) : null}
+      </View>
+
+      <View style={styles.screenHeaderTrailingSpace} />
+    </View>
+  );
+}
+
 export function AppScrollView({ style, contentContainerStyle, ...props }: ScrollViewProps) {
   const colorScheme = useColorScheme();
 
@@ -218,6 +254,52 @@ export function AppScrollView({ style, contentContainerStyle, ...props }: Scroll
     />
   );
 }
+
+const styles = StyleSheet.create({
+  screenHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 8,
+    marginBottom: 12,
+    gap: 8,
+  },
+  screenHeaderBackButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  screenHeaderBackText: {
+    color: "#111111",
+    fontSize: 30,
+    lineHeight: 34,
+    textAlign: "center",
+    includeFontPadding: false,
+  },
+  screenHeaderTitleContainer: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    minWidth: 0,
+  },
+  screenHeaderTitle: {
+    color: "#111111",
+    fontSize: 20,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  screenHeaderSubtitle: {
+    color: "#777777",
+    fontSize: 13,
+    marginTop: 2,
+    textAlign: "center",
+  },
+  screenHeaderTrailingSpace: {
+    width: 44,
+  },
+});
 
 export function AppTextInput({
   style,
