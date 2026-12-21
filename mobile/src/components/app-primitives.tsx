@@ -43,6 +43,8 @@ const darkColorMap: Record<string, string> = {
   "#F2F3F5": "#2C2D34",
   "#F1F2F4": "#2C2D34",
   "#F4F5F8": "#2C2D34",
+  "#F6F4FC": "#292632",
+  "#F0EDFA": "#302B3D",
   "#D1D5DB": "#43454D",
   "#FFECEC": "#3A2226",
   "#FFF4E5": "#3B3020",
@@ -75,6 +77,17 @@ const darkColorMap: Record<string, string> = {
   "#888": "#9B9DA5",
   "#999999": "#898B94",
   "#999": "#898B94",
+  "#B42318": "#FF8A80",
+  "#5F2120": "#F5B7B1",
+  "#D32F2F": "#FF7B72",
+  "#D97706": "#FFB454",
+  "#D88900": "#FFBE55",
+  "#15803D": "#4ADE80",
+  "#16834A": "#4ADE80",
+  "#D33A3A": "#FF7777",
+  "#D35400": "#FF9B54",
+  "#372A79": "#B7A7FF",
+  "#5B47C2": "#A99BFF",
 };
 
 function mapStyle<T extends ViewStyle | TextStyle>(
@@ -88,7 +101,13 @@ function mapStyle<T extends ViewStyle | TextStyle>(
 
   const mapped = { ...flattened } as Record<string, unknown>;
 
-  for (const key of ["backgroundColor", "borderColor", "color"] as const) {
+  for (const key of [
+    "backgroundColor",
+    "borderColor",
+    "borderBottomColor",
+    "tintColor",
+    "color",
+  ] as const) {
     const color = mapped[key];
 
     if (typeof color === "string") {
@@ -223,7 +242,13 @@ export function AppTextInput({
           ? translateText(accessibilityLabel, preferences.language)
           : accessibilityLabel
       }
-      style={mapStyle(style, colorScheme === "dark")}
+      style={mapStyle(
+        [
+          { color: colorScheme === "dark" ? "#F5F5F6" : undefined },
+          style,
+        ],
+        colorScheme === "dark"
+      )}
       placeholderTextColor={
         colorScheme === "dark"
           ? typeof placeholderTextColor === "string"
@@ -269,3 +294,6 @@ export const AppAlert = {
     );
   },
 };
+
+
+
