@@ -495,7 +495,7 @@ export default function CalendarScreen() {
         })
       )}
 
-      {canAddReminder && (
+      {canAddReminder && reminders.length > 0 && (
         <Pressable
           style={styles.addButton}
           onPress={() =>
@@ -784,6 +784,8 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.text,
     borderRadius: 15,
     paddingVertical: 16,
+    paddingHorizontal: 24,
+    minWidth: 160,
     alignItems: "center",
     marginTop: 20,
   },
