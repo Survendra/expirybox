@@ -606,7 +606,7 @@ export default function EditReminderScreen() {
               >
                 <Text style={styles.dateText}>
                   {isSelected ? "✓ " : "+ "}
-                  {days} days before
+                  {days} {days === 1 ? "day" : "days"} before
                 </Text>
               </Pressable>
             );
@@ -638,7 +638,7 @@ export default function EditReminderScreen() {
               >
                 <Text style={styles.dateText}>
                   {alert.type === "preset"
-                    ? `${alert.offsetDays} days before expiry`
+                    ? `${alert.offsetDays} ${alert.offsetDays === 1 ? "day" : "days"} before expiry`
                     : "Custom alert"}
                 </Text>
 

@@ -8,6 +8,7 @@ module.exports = ({ config }) => {
     ...appJson.expo,
 
     name: isQA ? 'ExpiryBox QA' : 'ExpiryBox',
+    scheme: isQA ? 'expirybox-qa' : 'expirybox',
 
     android: {
       ...appJson.expo.android,

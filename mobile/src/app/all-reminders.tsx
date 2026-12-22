@@ -27,7 +27,10 @@ import {
 
 function getExpiryText(days: number) {
   if (days < 0) {
-    return `Expired ${Math.abs(days)} days ago`;
+    const daysAgo = Math.abs(days);
+    return daysAgo === 1
+      ? "Expired 1 day ago"
+      : `Expired ${daysAgo} days ago`;
   }
 
   if (days === 0) {

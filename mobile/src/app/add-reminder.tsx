@@ -586,7 +586,7 @@ export default function AddReminderScreen() {
                     selected && styles.presetTextSelected,
                   ]}
                 >
-                  {days} days before {selected ? "✓" : ""}
+                  {days} {days === 1 ? "day" : "days"} before {selected ? "✓" : ""}
                 </Text>
               </Pressable>
             );

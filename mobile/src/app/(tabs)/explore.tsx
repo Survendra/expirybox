@@ -509,7 +509,7 @@ export default function SettingsScreen() {
                       selected && styles.optionChipTextSelected,
                     ]}
                   >
-                    {days} days
+                    {days} {days === 1 ? "day" : "days"}
                   </Text>
                 </Pressable>
               );
