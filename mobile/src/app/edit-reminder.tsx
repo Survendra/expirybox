@@ -713,7 +713,21 @@ export default function EditReminderScreen() {
           accessibilityLabel="Add custom alert"
           onPress={() => {
             setEditingCustomAlertId(null);
-            setCustomAlertDate(new Date(Date.now() + 24 * 60 * 60 * 1000));
+            const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+            if (expiryDate && isAfterCalendarDay(tomorrow, expiryDate)) {
+              const clamped = new Date(expiryDate);
+              clamped.setHours(9, 0, 0, 0);
+              if (clamped.getTime() <= Date.now()) {
+                const soon = new Date();
+                soon.setSeconds(0, 0);
+                soon.setMinutes(soon.getMinutes() + 1);
+                setCustomAlertDate(soon);
+              } else {
+                setCustomAlertDate(clamped);
+              }
+            } else {
+              setCustomAlertDate(tomorrow);
+            }
             setShowCustomDatePicker(true);
           }}
         >

@@ -546,6 +546,22 @@ export default function AddReminderScreen() {
                 if (selectedDate && event.type !== "dismissed") {
                   setExpiryDate(selectedDate);
                   setPresetSelectionError(null);
+
+                  if (
+                    !customAlertDateChanged &&
+                    isAfterCalendarDay(customAlertDate, selectedDate)
+                  ) {
+                    const adjusted = new Date(selectedDate);
+                    adjusted.setHours(9, 0, 0, 0);
+                    if (adjusted.getTime() <= Date.now()) {
+                      const soon = new Date();
+                      soon.setSeconds(0, 0);
+                      soon.setMinutes(soon.getMinutes() + 1);
+                      setCustomAlertDate(soon);
+                    } else {
+                      setCustomAlertDate(adjusted);
+                    }
+                  }
                 }
               }}
             />

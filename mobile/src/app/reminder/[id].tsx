@@ -291,7 +291,7 @@ export default function ReminderDetailsScreen() {
                   >
                     <Text style={styles.value}>
                       🔔 {alert.type === "preset"
-                        ? `${alert.offsetDays} days before expiry`
+                        ? `${alert.offsetDays} ${alert.offsetDays === 1 ? "day" : "days"} before expiry`
                         : "Custom alert"}
                     </Text>
 
