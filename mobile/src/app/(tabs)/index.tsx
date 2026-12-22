@@ -399,12 +399,14 @@ export default function HomeScreen() {
           </View>
         )}
         ListFooterComponent={
-          <Pressable
-            style={styles.addButtonFooter}
-            onPress={() => router.push("/add-reminder")}
-          >
-            <Text style={styles.addButtonText}>+ Add Reminder</Text>
-          </Pressable>
+          filter !== "expired" ? (
+            <Pressable
+              style={styles.addButtonFooter}
+              onPress={() => router.push("/add-reminder")}
+            >
+              <Text style={styles.addButtonText}>+ Add Reminder</Text>
+            </Pressable>
+          ) : undefined
         }
       />
     </View>

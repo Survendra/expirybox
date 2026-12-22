@@ -181,10 +181,18 @@ export default function AddReminderScreen() {
   };
 
   const addCustomAlert = () => {
-    if (!expiryDate) return;
+    if (!expiryDate) {
+      Alert.alert("Missing expiry date", "Please select an expiry date first.");
+      return;
+    }
 
-    if (getCustomAlertValidationError(customAlertDate, expiryDate)) {
+    const validationError = getCustomAlertValidationError(
+      customAlertDate,
+      expiryDate
+    );
+    if (validationError) {
       setCustomAlertDateChanged(true);
+      Alert.alert("Invalid alert", validationError);
       return;
     }
 
@@ -200,7 +208,9 @@ export default function AddReminderScreen() {
 
     const nextDate = new Date(customAlertDate);
     nextDate.setDate(nextDate.getDate() + 1);
-    setCustomAlertDate(nextDate);
+    if (!isAfterCalendarDay(nextDate, expiryDate)) {
+      setCustomAlertDate(nextDate);
+    }
   };
 
     const formatDate = (date: Date | null) => {
