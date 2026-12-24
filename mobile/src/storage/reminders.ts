@@ -37,7 +37,7 @@ const REMINDER_ALERT_DATE_FORMAT_MIGRATION_KEY =
 let storageQueue: Promise<void> = Promise.resolve();
 let databaseMigrationsPromise: Promise<void> | null = null;
 
-function withStorageLock<T>(
+export function withStorageLock<T>(
   operation: () => Promise<T>
 ): Promise<T> {
   const result = storageQueue.then(operation, operation);
@@ -632,6 +632,44 @@ export async function updateReminder(
         now,
         updatedReminder.id
       );
+    });
+  });
+}
+
+export async function saveReminderNotificationState(
+  reminder: Reminder
+): Promise<void> {
+  if (!isValidReminder(reminder)) {
+    throw new Error("Reminder data is invalid.");
+  }
+
+  const alerts = getReminderAlerts(reminder);
+  validateAlerts(reminder.id, alerts);
+  const legacyFields = getLegacyReminderFields(alerts);
+
+  return withStorageLock(async () => {
+    const db = await readyDatabase();
+
+    await db.withTransactionAsync(async () => {
+      await db.runAsync(
+        `UPDATE reminders
+         SET reminderDate = ?, notificationId = ?
+         WHERE id = ?`,
+        legacyFields.reminderDate,
+        legacyFields.notificationId,
+        reminder.id
+      );
+
+      for (const alert of alerts) {
+        await db.runAsync(
+          `UPDATE reminder_alerts
+           SET notificationId = ?
+           WHERE id = ? AND reminderId = ?`,
+          alert.notificationId ?? null,
+          alert.id,
+          reminder.id
+        );
+      }
     });
   });
 }

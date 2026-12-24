@@ -9,6 +9,7 @@ import {
   type PropsWithChildren,
 } from "react";
 import { AppState } from "react-native";
+import * as Linking from "expo-linking";
 import type { Session, User } from "@supabase/supabase-js";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import {
@@ -27,7 +28,7 @@ type AuthContextValue = {
   syncing: boolean;
   lastSyncedAt: string | null;
   syncNow: (options?: { rescheduleNotifications?: boolean }) => Promise<SyncResult | null>;
-  signIn: (email: string, password: string) => Promise<{ needsEmailConfirmation?: boolean }>;
+  signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string) => Promise<{ needsEmailConfirmation: boolean }>;
   resetPassword: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -152,8 +153,6 @@ export function AuthProvider({ children }: PropsWithChildren) {
       } catch {
         console.warn("Signed in, but initial reminder sync failed.");
       }
-
-      return {};
     },
     []
   );
@@ -169,6 +168,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const { data, error } = await supabase.auth.signUp({
       email: email.trim().toLowerCase(),
       password,
+      options: {
+        emailRedirectTo: Linking.createURL("/login"),
+      },
     });
 
     if (error) {
@@ -203,7 +205,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }
 
     const { error } = await supabase.auth.resetPasswordForEmail(
-      email.trim().toLowerCase()
+      email.trim().toLowerCase(),
+      {
+        redirectTo: Linking.createURL("/login"),
+      }
     );
 
     if (error) {

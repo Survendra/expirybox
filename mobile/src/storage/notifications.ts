@@ -18,7 +18,7 @@ import { getAppPreferences } from "./preferences";
 import {
   clearReminderNotificationIds,
   getReminders,
-  updateReminder,
+  saveReminderNotificationState,
   type ReminderAlert,
 } from "./reminders";
 
@@ -236,7 +236,7 @@ export async function sanitizeScheduledReminderNotifications(): Promise<void> {
     const firstEnabledDate = firstEnabled
       ? parseStoredAlertDate(firstEnabled.scheduledDate)
       : undefined;
-    await updateReminder({
+    await saveReminderNotificationState({
       ...reminder,
       reminderDate: firstEnabledDate
         ? formatReminderDateTime(firstEnabledDate)
@@ -356,7 +356,7 @@ export async function rescheduleEnabledReminderNotifications(): Promise<{
         ? parseStoredAlertDate(firstScheduled.scheduledDate)
         : undefined;
 
-      await updateReminder({
+      await saveReminderNotificationState({
         ...reminder,
         reminderDate: firstScheduledDate
           ? formatReminderDateTime(firstScheduledDate)

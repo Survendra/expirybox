@@ -2,7 +2,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { getDatabase } from "./database";
 import {
   clearReminderNotificationIds,
-  type Reminder,
+  withStorageLock,
 } from "./reminders";
 import {
   cancelScheduledReminderNotifications,
@@ -22,6 +22,8 @@ import {
 const SYNC_OWNER_KEY = "sync_owner_user_id";
 const SYNC_CURSOR_KEY = "sync_cursor_v1";
 const LAST_SYNCED_KEY = "sync_last_synced_at";
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type SyncResult = {
   pushed: number;
@@ -100,16 +102,18 @@ export async function clearLocalDataForSignOut(): Promise<void> {
     console.warn("Unable to cancel some scheduled notifications on sign out.");
   }
 
-  const db = await getDatabase();
-  await db.withTransactionAsync(async () => {
-    await db.runAsync("DELETE FROM reminder_alerts");
-    await db.runAsync("DELETE FROM reminders");
-    await db.runAsync(
-      "DELETE FROM app_metadata WHERE key IN (?, ?, ?)",
-      SYNC_OWNER_KEY,
-      SYNC_CURSOR_KEY,
-      LAST_SYNCED_KEY
-    );
+  await withStorageLock(async () => {
+    const db = await getDatabase();
+    await db.withTransactionAsync(async () => {
+      await db.runAsync("DELETE FROM reminder_alerts");
+      await db.runAsync("DELETE FROM reminders");
+      await db.runAsync(
+        "DELETE FROM app_metadata WHERE key IN (?, ?, ?)",
+        SYNC_OWNER_KEY,
+        SYNC_CURSOR_KEY,
+        LAST_SYNCED_KEY
+      );
+    });
   });
 }
 
@@ -201,8 +205,15 @@ async function runSync(
   const currentCursor = await getMeta(SYNC_CURSOR_KEY);
   const now = new Date().toISOString();
 
-  // 1. Push pending local reminders & tombstones
-  const pending = await getPendingLocalReminders();
+  // 1. Push pending local reminders & tombstones (skip non-UUID legacy IDs safely)
+  const pendingAll = await getPendingLocalReminders();
+  const pending = pendingAll.filter((reminder) => {
+    const valid = UUID_PATTERN.test(reminder.id);
+    if (!valid) {
+      console.warn("Skipping reminder with non-UUID id during cloud sync.");
+    }
+    return valid;
+  });
   let pushed = 0;
 
   if (pending.length > 0) {
@@ -239,22 +250,50 @@ async function runSync(
       }
     }
 
-    // Mark pushed reminders synced (remove soft-deleted local tombstones)
-    await db.withTransactionAsync(async () => {
-      for (const reminder of pending) {
-        if (reminder.syncState === "deleted" || reminder.deletedAt) {
-          await db.runAsync("DELETE FROM reminders WHERE id = ?", reminder.id);
-        } else {
-          await db.runAsync(
-            "UPDATE reminders SET syncState = 'synced' WHERE id = ?",
-            reminder.id
-          );
-          await db.runAsync(
-            "UPDATE reminder_alerts SET syncState = 'synced' WHERE reminderId = ?",
-            reminder.id
-          );
-        }
+    // Soft-delete any remote alerts removed during a local edit (prevents zombie alerts)
+    for (const reminder of pending) {
+      if (reminder.syncState === "deleted" || reminder.deletedAt) continue;
+
+      const activeAlertIds = (reminder.alerts ?? []).map((alert) => alert.id);
+      let pruneQuery = supabase
+        .from("reminder_alerts")
+        .update({ deleted_at: now, updated_at: now })
+        .eq("user_id", userId)
+        .eq("reminder_id", reminder.id)
+        .is("deleted_at", null);
+
+      if (activeAlertIds.length > 0) {
+        pruneQuery = pruneQuery.not(
+          "id",
+          "in",
+          `(${activeAlertIds.map((id) => `"${id.replace(/"/g, '\\"')}"`).join(",")})`
+        );
       }
+
+      const { error: pruneError } = await pruneQuery;
+      if (pruneError) {
+        throw new Error(pruneError.message);
+      }
+    }
+
+    // Mark pushed reminders synced (remove soft-deleted local tombstones)
+    await withStorageLock(async () => {
+      await db.withTransactionAsync(async () => {
+        for (const reminder of pending) {
+          if (reminder.syncState === "deleted" || reminder.deletedAt) {
+            await db.runAsync("DELETE FROM reminders WHERE id = ?", reminder.id);
+          } else {
+            await db.runAsync(
+              "UPDATE reminders SET syncState = 'synced' WHERE id = ?",
+              reminder.id
+            );
+            await db.runAsync(
+              "UPDATE reminder_alerts SET syncState = 'synced' WHERE reminderId = ?",
+              reminder.id
+            );
+          }
+        }
+      });
     });
 
     pushed = pending.length;
@@ -278,8 +317,8 @@ async function runSync(
     .order("updated_at", { ascending: true });
 
   if (currentCursor) {
-    reminderQuery = reminderQuery.gte("updated_at", currentCursor);
-    alertQuery = alertQuery.gte("updated_at", currentCursor);
+    reminderQuery = reminderQuery.gt("updated_at", currentCursor);
+    alertQuery = alertQuery.gt("updated_at", currentCursor);
   }
 
   const [
@@ -299,80 +338,104 @@ async function runSync(
   const alertRows = (remoteAlerts ?? []) as RemoteReminderAlertRow[];
 
   const alertsByReminder = new Map<string, RemoteReminderAlertRow[]>();
-  for (const alert of alertRows) {
-    const list = alertsByReminder.get(alert.reminder_id) ?? [];
-    list.push(alert);
-    alertsByReminder.set(alert.reminder_id, list);
+  const activeReminderIds = reminderRows
+    .filter((row) => !row.deleted_at)
+    .map((row) => row.id);
+
+  if (activeReminderIds.length > 0) {
+    // Fetch the full active alert set for every updated reminder so
+    // replacing local alerts never drops unchanged rows or keeps stale ones.
+    const { data: fullActiveAlerts, error: fullActiveAlertsError } =
+      await supabase
+        .from("reminder_alerts")
+        .select(
+          "id, reminder_id, user_id, type, offset_days, scheduled_date, enabled, updated_at, deleted_at"
+        )
+        .eq("user_id", userId)
+        .in("reminder_id", activeReminderIds)
+        .is("deleted_at", null);
+
+    if (fullActiveAlertsError) {
+      throw new Error(fullActiveAlertsError.message);
+    }
+
+    for (const alert of (fullActiveAlerts ?? []) as RemoteReminderAlertRow[]) {
+      const list = alertsByReminder.get(alert.reminder_id) ?? [];
+      list.push(alert);
+      alertsByReminder.set(alert.reminder_id, list);
+    }
   }
 
   let pulled = 0;
 
   if (reminderRows.length > 0) {
-    await db.withTransactionAsync(async () => {
-      for (const remoteRow of reminderRows) {
-        const localRow = await db.getFirstAsync<{
-          updatedAt: string | null;
-          notificationId: string | null;
-        }>(
-          "SELECT updatedAt, notificationId FROM reminders WHERE id = ?",
-          remoteRow.id
-        );
+    await withStorageLock(async () => {
+      await db.withTransactionAsync(async () => {
+        for (const remoteRow of reminderRows) {
+          const localRow = await db.getFirstAsync<{
+            updatedAt: string | null;
+            notificationId: string | null;
+          }>(
+            "SELECT updatedAt, notificationId FROM reminders WHERE id = ?",
+            remoteRow.id
+          );
 
-        if (
-          localRow &&
-          !shouldApplyRemoteRecord(localRow.updatedAt, remoteRow.updated_at)
-        ) {
-          continue;
-        }
+          if (
+            localRow &&
+            !shouldApplyRemoteRecord(localRow.updatedAt, remoteRow.updated_at)
+          ) {
+            continue;
+          }
 
-        if (remoteRow.deleted_at) {
-          await db.runAsync("DELETE FROM reminders WHERE id = ?", remoteRow.id);
-          pulled += 1;
-          continue;
-        }
+          if (remoteRow.deleted_at) {
+            await db.runAsync("DELETE FROM reminders WHERE id = ?", remoteRow.id);
+            pulled += 1;
+            continue;
+          }
 
-        const mapped = fromRemoteReminderRows(
-          remoteRow,
-          alertsByReminder.get(remoteRow.id) ?? []
-        );
+          const mapped = fromRemoteReminderRows(
+            remoteRow,
+            alertsByReminder.get(remoteRow.id) ?? []
+          );
 
-        await db.runAsync(
-          `INSERT OR REPLACE INTO reminders
-           (id, name, category, expiryDate, reminderDate, notificationId,
-            updatedAt, deletedAt, syncState)
-           VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'synced')`,
-          mapped.id,
-          mapped.name,
-          mapped.category,
-          mapped.expiryDate,
-          mapped.reminderDate ?? null,
-          localRow?.notificationId ?? null,
-          remoteRow.updated_at
-        );
-
-        await db.runAsync(
-          "DELETE FROM reminder_alerts WHERE reminderId = ?",
-          mapped.id
-        );
-
-        for (const alert of mapped.alerts ?? []) {
           await db.runAsync(
-            `INSERT INTO reminder_alerts
-             (id, reminderId, type, offsetDays, scheduledDate, notificationId,
-              enabled, updatedAt, deletedAt, syncState)
-             VALUES (?, ?, ?, ?, ?, NULL, ?, ?, NULL, 'synced')`,
-            alert.id,
+            `INSERT OR REPLACE INTO reminders
+             (id, name, category, expiryDate, reminderDate, notificationId,
+              updatedAt, deletedAt, syncState)
+             VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'synced')`,
             mapped.id,
-            alert.type,
-            alert.offsetDays ?? null,
-            alert.scheduledDate,
-            alert.enabled ? 1 : 0,
+            mapped.name,
+            mapped.category,
+            mapped.expiryDate,
+            mapped.reminderDate ?? null,
+            localRow?.notificationId ?? null,
             remoteRow.updated_at
           );
-        }
 
-        pulled += 1;
-      }
+          await db.runAsync(
+            "DELETE FROM reminder_alerts WHERE reminderId = ?",
+            mapped.id
+          );
+
+          for (const alert of mapped.alerts ?? []) {
+            await db.runAsync(
+              `INSERT INTO reminder_alerts
+               (id, reminderId, type, offsetDays, scheduledDate, notificationId,
+                enabled, updatedAt, deletedAt, syncState)
+               VALUES (?, ?, ?, ?, ?, NULL, ?, ?, NULL, 'synced')`,
+              alert.id,
+              mapped.id,
+              alert.type,
+              alert.offsetDays ?? null,
+              alert.scheduledDate,
+              alert.enabled ? 1 : 0,
+              remoteRow.updated_at
+            );
+          }
+
+          pulled += 1;
+        }
+      });
     });
   }
 
@@ -401,10 +464,4 @@ async function runSync(
   }
 
   return { pushed, pulled, syncedAt };
-}
-
-export async function deleteAccountRemindersOnly(
-  _reminders: Reminder[]
-): Promise<void> {
-  await clearLocalDataForSignOut();
 }
