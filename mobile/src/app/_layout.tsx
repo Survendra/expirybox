@@ -25,6 +25,7 @@ import * as Notifications from 'expo-notifications';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { AppPreferencesProvider } from '@/components/app-preferences-provider';
+import { AuthProvider } from '@/components/auth-provider';
 import {
   AppPressable as Pressable,
   AppText as Text,
@@ -315,6 +316,7 @@ export default function RootLayout() {
 
   return (
     <AppPreferencesProvider>
+      <AuthProvider>
       <ThemeProvider
         value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}
       >
@@ -328,6 +330,27 @@ export default function RootLayout() {
             options={{
               headerShown: false,
               gestureEnabled: false,
+            }}
+          />
+
+          <Stack.Screen
+            name="login"
+            options={{
+              headerShown: false,
+            }}
+          />
+
+          <Stack.Screen
+            name="signup"
+            options={{
+              headerShown: false,
+            }}
+          />
+
+          <Stack.Screen
+            name="forgot-password"
+            options={{
+              headerShown: false,
             }}
           />
 
@@ -366,6 +389,7 @@ export default function RootLayout() {
           />
         </Stack>
       </ThemeProvider>
+      </AuthProvider>
     </AppPreferencesProvider>
   );
 }

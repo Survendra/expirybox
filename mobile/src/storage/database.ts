@@ -104,6 +104,44 @@ async function migrateExistingAlerts(
   });
 }
 
+async function ensureColumn(
+  db: SQLite.SQLiteDatabase,
+  table: string,
+  column: string,
+  definition: string
+): Promise<void> {
+  const columns = await db.getAllAsync<{ name: string }>(
+    `PRAGMA table_info(${table})`
+  );
+
+  if (!columns.some((col) => col.name === column)) {
+    await db.execAsync(
+      `ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`
+    );
+  }
+}
+
+async function migrateSyncColumns(
+  db: SQLite.SQLiteDatabase
+): Promise<void> {
+  await ensureColumn(db, "reminders", "updatedAt", "TEXT");
+  await ensureColumn(db, "reminders", "deletedAt", "TEXT");
+  await ensureColumn(
+    db,
+    "reminders",
+    "syncState",
+    "TEXT NOT NULL DEFAULT 'pending'"
+  );
+  await ensureColumn(db, "reminder_alerts", "updatedAt", "TEXT");
+  await ensureColumn(db, "reminder_alerts", "deletedAt", "TEXT");
+  await ensureColumn(
+    db,
+    "reminder_alerts",
+    "syncState",
+    "TEXT NOT NULL DEFAULT 'pending'"
+  );
+}
+
 async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
   const db = await SQLite.openDatabaseAsync(DATABASE_NAME);
 
@@ -164,6 +202,7 @@ async function initializeDatabase(): Promise<SQLite.SQLiteDatabase> {
     `);
 
     await migrateExistingAlerts(db);
+    await migrateSyncColumns(db);
 
     return db;
   } catch (error) {

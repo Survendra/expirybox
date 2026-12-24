@@ -450,13 +450,15 @@ export async function getReminders(): Promise<Reminder[]> {
     const reminders = await db.getAllAsync<StoredReminder>(
       `SELECT id, name, category, expiryDate,
               reminderDate, notificationId
-       FROM reminders`
+       FROM reminders
+       WHERE deletedAt IS NULL`
     );
 
     const alerts = await db.getAllAsync<StoredReminderAlert>(
       `SELECT id, reminderId, type, offsetDays,
               scheduledDate, notificationId, enabled
-       FROM reminder_alerts`
+       FROM reminder_alerts
+       WHERE deletedAt IS NULL`
     );
 
     const alertsByReminderId = new Map<string, StoredReminderAlert[]>();
@@ -487,6 +489,7 @@ export async function saveReminder(
   const alerts = getReminderAlerts(reminder);
   validateAlerts(reminder.id, alerts);
   const legacyFields = getLegacyReminderFields(alerts);
+  const now = new Date().toISOString();
 
   return withStorageLock(async () => {
     const db = await readyDatabase();
@@ -494,17 +497,26 @@ export async function saveReminder(
     await db.withTransactionAsync(async () => {
       await db.runAsync(
         `INSERT INTO reminders
-         (id, name, category, expiryDate, reminderDate, notificationId)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+         (id, name, category, expiryDate, reminderDate, notificationId,
+          updatedAt, deletedAt, syncState)
+         VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'pending')`,
         reminder.id,
         reminder.name,
         reminder.category,
         reminder.expiryDate,
         legacyFields.reminderDate,
-        legacyFields.notificationId
+        legacyFields.notificationId,
+        now
       );
 
       await insertReminderAlerts(db, reminder.id, alerts);
+      await db.runAsync(
+        `UPDATE reminder_alerts
+         SET updatedAt = ?, deletedAt = NULL, syncState = 'pending'
+         WHERE reminderId = ?`,
+        now,
+        reminder.id
+      );
     });
   });
 }
@@ -518,7 +530,7 @@ export async function getReminderById(
       `SELECT id, name, category, expiryDate,
               reminderDate, notificationId
        FROM reminders
-       WHERE id = ?`,
+       WHERE id = ? AND deletedAt IS NULL`,
       id
     );
 
@@ -528,7 +540,7 @@ export async function getReminderById(
       `SELECT id, reminderId, type, offsetDays,
               scheduledDate, notificationId, enabled
        FROM reminder_alerts
-       WHERE reminderId = ?`,
+       WHERE reminderId = ? AND deletedAt IS NULL`,
       id
     );
 
@@ -539,6 +551,32 @@ export async function getReminderById(
 export async function deleteReminder(id: string): Promise<void> {
   return withStorageLock(async () => {
     const db = await readyDatabase();
+    const owner = await db.getFirstAsync<{ value: string }>(
+      "SELECT value FROM app_metadata WHERE key = 'sync_owner_user_id'"
+    );
+
+    if (owner?.value) {
+      const now = new Date().toISOString();
+      await db.withTransactionAsync(async () => {
+        await db.runAsync(
+          `UPDATE reminders
+           SET deletedAt = ?, updatedAt = ?, syncState = 'deleted', notificationId = NULL
+           WHERE id = ?`,
+          now,
+          now,
+          id
+        );
+        await db.runAsync(
+          `UPDATE reminder_alerts
+           SET deletedAt = ?, updatedAt = ?, syncState = 'deleted', notificationId = NULL
+           WHERE reminderId = ?`,
+          now,
+          now,
+          id
+        );
+      });
+      return;
+    }
 
     await db.runAsync(
       "DELETE FROM reminders WHERE id = ?",
@@ -557,6 +595,7 @@ export async function updateReminder(
   const alerts = getReminderAlerts(updatedReminder);
   validateAlerts(updatedReminder.id, alerts);
   const legacyFields = getLegacyReminderFields(alerts);
+  const now = new Date().toISOString();
 
   return withStorageLock(async () => {
     const db = await readyDatabase();
@@ -565,13 +604,15 @@ export async function updateReminder(
       const result = await db.runAsync(
         `UPDATE reminders
          SET name = ?, category = ?, expiryDate = ?,
-             reminderDate = ?, notificationId = ?
+             reminderDate = ?, notificationId = ?,
+             updatedAt = ?, deletedAt = NULL, syncState = 'pending'
          WHERE id = ?`,
         updatedReminder.name,
         updatedReminder.category,
         updatedReminder.expiryDate,
         legacyFields.reminderDate,
         legacyFields.notificationId,
+        now,
         updatedReminder.id
       );
 
@@ -583,6 +624,13 @@ export async function updateReminder(
         db,
         updatedReminder.id,
         alerts
+      );
+      await db.runAsync(
+        `UPDATE reminder_alerts
+         SET updatedAt = ?, deletedAt = NULL, syncState = 'pending'
+         WHERE reminderId = ?`,
+        now,
+        updatedReminder.id
       );
     });
   });

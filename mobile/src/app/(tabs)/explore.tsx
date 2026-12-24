@@ -4,7 +4,7 @@ import {
   StyleSheet,
   DeviceEventEmitter,
 } from "react-native";
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 
 import {
@@ -25,6 +25,7 @@ import {
 import { clearReminderNotificationIds } from "@/storage/reminders";
 import { VALID_ALERT_OFFSETS } from "@/storage/preferences";
 import { useAppPreferences } from "@/components/app-preferences-provider";
+import { useAuth } from "@/components/auth-provider";
 import {
   AppAlert as Alert,
   AppLoadingText,
@@ -37,6 +38,17 @@ import {
 
 export default function SettingsScreen() {
   const { preferences, updatePreferences } = useAppPreferences();
+  const {
+    configured: cloudConfigured,
+    user,
+    syncing,
+    lastSyncedAt,
+    syncNow,
+    signOut,
+    deleteAccount,
+    hasPendingLocalChanges,
+  } = useAuth();
+  const [accountBusy, setAccountBusy] = useState(false);
   const [backupOperation, setBackupOperation] = useState<
     "export" | "restore" | null
   >(null);
@@ -299,6 +311,126 @@ export default function SettingsScreen() {
     } finally {
       setBackupOperation(null);
     }
+  };
+
+  const handleSyncNow = async () => {
+    if (accountBusy || syncing || working) return;
+
+    setAccountBusy(true);
+    try {
+      const result = await syncNow({ rescheduleNotifications: true });
+      if (result) {
+        Alert.alert(
+          "Sync complete",
+          `Uploaded: ${result.pushed}, Downloaded: ${result.pulled}.`
+        );
+      }
+    } catch (error) {
+      Alert.alert(
+        "Sync failed",
+        error instanceof Error
+          ? error.message
+          : "Unable to sync your reminders. Please try again."
+      );
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const performSignOut = async () => {
+    setAccountBusy(true);
+    try {
+      await signOut();
+      Alert.alert(
+        "Signed out",
+        "Local reminders and scheduled notifications on this device have been cleared. Sign back in anytime to restore them."
+      );
+    } catch (error) {
+      Alert.alert(
+        "Sign out failed",
+        error instanceof Error
+          ? error.message
+          : "Unable to sign out right now. Please try again."
+      );
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    if (accountBusy || syncing || working) return;
+
+    const unsynced = await hasPendingLocalChanges();
+    Alert.alert(
+      "Log Out",
+      unsynced
+        ? "You have unsynced local changes. Sync first or log out and discard unsynced changes from this device?"
+        : "Your synced reminders remain safely stored in your account. Local copies and alerts on this device will be cleared.",
+      [
+        { text: "Cancel", style: "cancel" },
+        ...(unsynced
+          ? [
+              {
+                text: "Sync First",
+                onPress: () => void handleSyncNow(),
+              },
+            ]
+          : []),
+        {
+          text: "Log Out",
+          style: "destructive" as const,
+          onPress: () => void performSignOut(),
+        },
+      ]
+    );
+  };
+
+  const handleDeleteAccount = () => {
+    if (accountBusy || syncing || working) return;
+
+    Alert.alert(
+      "Delete Account",
+      "This permanently deletes your account and all cloud reminders. This action cannot be undone.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete Account",
+          style: "destructive",
+          onPress: () => {
+            Alert.alert(
+              "Confirm Deletion",
+              "Are you sure you want to permanently delete your ExpiryBox account and data?",
+              [
+                { text: "Cancel", style: "cancel" },
+                {
+                  text: "Delete Permanently",
+                  style: "destructive",
+                  onPress: async () => {
+                    setAccountBusy(true);
+                    try {
+                      await deleteAccount();
+                      Alert.alert(
+                        "Account deleted",
+                        "Your account and reminders have been permanently deleted."
+                      );
+                    } catch (error) {
+                      Alert.alert(
+                        "Delete failed",
+                        error instanceof Error
+                          ? error.message
+                          : "Unable to delete your account right now."
+                      );
+                    } finally {
+                      setAccountBusy(false);
+                    }
+                  },
+                },
+              ]
+            );
+          },
+        },
+      ]
+    );
   };
 
   const handleRestore = async () => {
@@ -612,6 +744,95 @@ export default function SettingsScreen() {
       </View>
 
       <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Account & Cloud Sync</Text>
+
+        {user ? (
+          <View style={styles.card}>
+            <Text style={styles.cardIcon} accessible={false}>☁️</Text>
+            <Text style={styles.cardTitle}>Signed In</Text>
+            <Text style={styles.cardDescription} translate={false}>
+              {user.email ?? "ExpiryBox Account"}
+            </Text>
+            <Text style={styles.syncMetaText}>
+              {syncing
+                ? "Syncing reminders..."
+                : lastSyncedAt
+                  ? `Last synced: ${new Date(lastSyncedAt).toLocaleString()}`
+                  : "Not synced yet"}
+            </Text>
+
+            <View style={styles.accountButtonGroup}>
+              <Pressable
+                style={[
+                  styles.primaryButton,
+                  (accountBusy || syncing || working) && styles.disabledButton,
+                ]}
+                onPress={() => void handleSyncNow()}
+                disabled={accountBusy || syncing || working}
+              >
+                <Text style={styles.primaryButtonText}>
+                  {syncing ? "Syncing..." : "Sync Now"}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={[
+                  styles.outlineButton,
+                  (accountBusy || syncing || working) && styles.disabledButton,
+                ]}
+                onPress={() => void handleSignOut()}
+                disabled={accountBusy || syncing || working}
+              >
+                <Text style={styles.outlineButtonText}>Log Out</Text>
+              </Pressable>
+
+              <Pressable
+                style={[
+                  styles.dangerButton,
+                  (accountBusy || syncing || working) && styles.disabledButton,
+                ]}
+                onPress={handleDeleteAccount}
+                disabled={accountBusy || syncing || working}
+              >
+                <Text style={styles.dangerButtonText}>Delete Account</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          <View style={styles.card}>
+            <Text style={styles.cardIcon} accessible={false}>☁️</Text>
+            <Text style={styles.cardTitle}>Cloud Backup & Account</Text>
+            <Text style={styles.cardDescription}>
+              {cloudConfigured
+                ? "Sign in to automatically keep your reminders saved even if you reinstall the app."
+                : "Cloud sync is not configured yet. Add your Supabase keys to mobile/.env to enable login and cloud backup."}
+            </Text>
+
+            <View style={styles.accountButtonGroup}>
+              <Pressable
+                style={[styles.primaryButton, working && styles.disabledButton]}
+                onPress={() => router.push("/login" as Href)}
+                disabled={working}
+              >
+                <Text style={styles.primaryButtonText}>Sign In</Text>
+              </Pressable>
+
+              <Pressable
+                style={[
+                  styles.secondaryButton,
+                  working && styles.disabledButton,
+                ]}
+                onPress={() => router.push("/signup" as Href)}
+                disabled={working}
+              >
+                <Text style={styles.secondaryButtonText}>Create Account</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
+      </View>
+
+      <View style={styles.section}>
         <Text style={styles.sectionTitle}>Data & Backup</Text>
 
         <View style={styles.card}>
@@ -817,6 +1038,37 @@ const styles = StyleSheet.create({
   },
   disabledButton: {
     opacity: 0.5,
+  },
+  syncMetaText: {
+    fontSize: 12,
+    color: "#777777",
+    marginBottom: 16,
+  },
+  accountButtonGroup: {
+    gap: 10,
+  },
+  outlineButton: {
+    borderWidth: 1,
+    borderColor: "#171717",
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: "center",
+  },
+  outlineButtonText: {
+    color: "#171717",
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  dangerButton: {
+    backgroundColor: "#FFECEC",
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: "center",
+  },
+  dangerButtonText: {
+    color: "#D32F2F",
+    fontSize: 15,
+    fontWeight: "700",
   },
   footer: {
     textAlign: "center",
